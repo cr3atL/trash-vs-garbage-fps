@@ -212,6 +212,102 @@ async function battlefield() {
   console.log('通过 · 断网配装、实机模型、命令与重开、技能、瞄准镜、桥头驾驶和开炮')
 }
 
+async function marketAndStunts() {
+  const p = await pageAt(1280, 720)
+  await p.context().setOffline(true)
+  await p.goto(offline.href)
+  await p.click('#deploy')
+  await p.click('#mapResume')
+  await see(p, 'kitBar', '飞索')
+  await p.keyboard.press('b')
+  await see(p, 'market', '老板弹射椅')
+  const previews = await p.locator('#offers canvas').evaluateAll((nodes) =>
+    nodes.map((n) => {
+      const rgba = n.getContext('2d').getImageData(0, 0, n.width, n.height).data
+      let pixels = 0
+      for (let i = 3; i < rgba.length; i += 4) if (rgba[i]) pixels++
+      return pixels
+    })
+  )
+  assert.equal(previews.length, 3)
+  assert.ok(previews.every((n) => n > 3500))
+  await shot(p, 'market')
+  await p.keyboard.press('b')
+  await p.waitForSelector('#hud')
+  await p.keyboard.press('b')
+  await p.keyboard.press('1')
+  await see(p, 'notice', '老板弹射椅')
+  await see(p, 'marketBtn', /\d+s/)
+  await p.keyboard.press('b')
+  assert.equal(await p.locator('#offers button:disabled').count(), 3)
+  await p.click('#marketClose')
+  await p.waitForFunction(
+    () => parseInt(document.getElementById('marketBtn').querySelector('span').textContent) <= 74
+  )
+  await p.keyboard.press('f')
+  await see(p, 'weapon', '老板弹射椅')
+  await p.keyboard.press('q')
+  await see(p, 'notice', '先走一步')
+  await p.waitForSelector('#marketBtn')
+  await shot(p, 'eject')
+  await p.keyboard.press('l')
+  await see(p, 'benchName', '易拉罐突突机')
+  await p.click('#mapResume')
+  await p.keyboard.press('t')
+  await see(p, 'event', '低重力')
+  await p.keyboard.press('t')
+  await see(p, 'notice', '异变冷却')
+  await p.waitForSelector('#dispatch', { timeout: 41000 })
+  await see(p, 'dispatch', '跨江到付')
+  await p.waitForSelector('#parcelPin')
+  await p.keyboard.press('Tab')
+  await see(p, 'fieldOrders', '跨江到付')
+  await p.click('#exitMap')
+  await p.close()
+  const mobile = await pageAt(320, 568, true)
+  await mobile.goto(zipURL)
+  await mobile.tap('#deploy')
+  await mobile.tap('#mapResume')
+  await see(mobile, 'extra', '飞索')
+  await mobile.tap('#marketBtn')
+  for (const [width, height] of [
+    [320, 568],
+    [390, 844],
+    [568, 320],
+    [844, 390],
+  ]) {
+    await mobile.setViewportSize({ width, height })
+    const inside = await mobile.locator('#market button').evaluateAll((nodes) =>
+      nodes.every((n) => {
+        const r = n.getBoundingClientRect()
+        return (
+          r.top >= 0 &&
+          r.left >= 0 &&
+          r.right <= innerWidth &&
+          r.bottom <= innerHeight &&
+          n.scrollWidth <= n.clientWidth + 1 &&
+          n.scrollHeight <= n.clientHeight + 1
+        )
+      })
+    )
+    assert.ok(inside, width + 'x' + height + ' 拼单面板')
+    if (width === 390) await shot(mobile, 'market-phone')
+  }
+  await mobile.tap('#offers button:nth-child(2)')
+  await see(mobile, 'notice', '带薪哨所')
+  await mobile.tap('#marketBtn')
+  await mobile.tap('#marketWeather')
+  await see(mobile, 'event', '低重力')
+  await mobile.tap('#extra')
+  await see(mobile, 'extra', /断开|\d+s/)
+  await mobile.tap('#locate')
+  await see(mobile, 'mapLabel', '退货港')
+  await mobile.tap('#mapResume')
+  await mobile.waitForSelector('#hud')
+  await mobile.close()
+  console.log('通过 · 三选一预览、弹射、金袋、异变冷却、离线键鼠与触屏飞索')
+}
+
 async function mobileFront() {
   const p = await pageAt(390, 844, true)
   await p.goto(zipURL)
@@ -416,12 +512,23 @@ async function frame() {
   const f = p.frameLocator('iframe')
   await f.locator('#fight').click()
   await f.locator('#mission').filter({ hasText: '停稳 5 秒' }).waitFor()
+  const drag = async (dx, dy) => {
+    await p.mouse.move(500, 320)
+    await p.mouse.down()
+    await p.mouse.move(500 + dx, 320 + dy, { steps: 4 })
+    await p.mouse.up()
+  }
+  // Verify the view actually turns before firing. A weapon on cooldown can hide unintended clicks.
+  await f.locator('#thing').filter({ hasText: '黄包车' }).waitFor()
+  await drag(-123, -32)
+  await f.locator('#thing').filter({ hasText: '喷气发动机' }).waitFor()
+  await drag(123, 32)
+  await f.locator('#thing').filter({ hasText: '黄包车' }).waitFor()
+  assert.equal(await f.locator('#count').textContent(), '12')
   await f.locator('#play').click({ position: { x: 350, y: 320 } })
   await f.locator('#count').filter({ hasText: '11' }).waitFor()
-  await p.mouse.move(495, 321)
-  await p.mouse.down()
-  await p.mouse.move(521, 333, { steps: 4 })
-  await p.mouse.up()
+  await p.waitForTimeout(380)
+  await drag(26, 12)
   await p.waitForTimeout(350)
   assert.equal(await f.locator('#count').textContent(), '11')
   await p.keyboard.down('ArrowRight')
@@ -443,11 +550,23 @@ async function frame() {
   await f.locator('#pause').click()
   await f.locator('#toggleMatch').click()
   await f.locator('#mission').filter({ hasText: '自由试验' }).waitFor()
+  const count = () => f.locator('#count').textContent().then(Number)
+  const before = await count()
+  await p.mouse.move(500, 320)
+  await p.mouse.down()
+  await p.waitForTimeout(850)
+  await p.mouse.up()
+  await p.waitForTimeout(160)
+  const after = await count()
+  assert.ok(before - after >= 2)
+  await p.waitForTimeout(350)
+  assert.equal(await count(), after)
   await p.close()
   console.log('通过 · 禁止锁鼠标的 iframe、实际计时对局、结算与再来一局')
 }
 try {
   await battlefield()
+  await marketAndStunts()
   await mobileFront()
   await desktop()
   await touch()

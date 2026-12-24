@@ -1,5 +1,6 @@
 import { clamp, equipment, heading, TEAM_NAME, v } from './items.ts'
 import { HOLD, weather } from './game.ts'
+import { recipe } from './surplus.ts'
 import type { Effect, Game, Focus } from './game.ts'
 import { content, el, show } from './input.ts'
 import type { Input } from './input.ts'
@@ -36,6 +37,7 @@ export class HUD {
   private salvo = new Map<NonNullable<Effect['target']>, { node: HTMLElement; damage: number }>()
   private tips = new Set<string>()
   private tip = ''
+  private tipDriving = false
   private tipUntil = 0
   private dots: HTMLElement[] = []
   private arrows: HTMLElement[] = []
@@ -165,6 +167,7 @@ export class HUD {
     if (!this.tips.has(kind)) {
       this.tips.add(kind)
       this.tip = message
+      this.tipDriving = kind === 'fly' || kind === 'parry' || kind === 'eject' || kind === 'driving'
       this.tipUntil = g.time + 3.95
     }
   }
@@ -180,6 +183,22 @@ export class HUD {
       bar = g.flying
         ? ['WASD:飞行', '空格:上升', 'Shift:下降', 'E:磁吊', '左键:投掷', 'F:下机']
         : ['WASD:驾驶', '空格:刹车', '左键:开炮', 'V:视角', 'R:扶正', 'F:下车']
+      if (g.front) {
+        const eject = g.stunt.canEject(g)
+        bar.splice(2, 0, 'Q:' + g.stunt.label(g))
+        if (g.time > this.tipUntil)
+          this.hint(
+            g,
+            eject ? 'eject' : 'parry',
+            eject
+              ? touch
+                ? '点「弹射」离座，空中也能传包'
+                : 'Q 弹射离座，空中也能用飞索'
+              : touch
+                ? '炮弹快到时点「退货」弹回去'
+                : '炮弹快到时按 Q，原路退回'
+          )
+      }
       if (g.hook) {
         const load = g.hoist.load
         const target = g.hoist.target
@@ -229,13 +248,24 @@ export class HUD {
           : []
         : ['WASD:移动', '左键:开火', '按住 E:抓取', 'Q:切枪', 'T:异变', 'H:操作', 'Esc:暂停']
     }
+    const rig = focus.part?.rig ?? focus.seat?.rig
+    const combo = g.front && rig && !h && recipe(rig)
+    if (combo && !g.driving && focus.seat && !focus.part?.rig.active) name = combo
+    if (g.front?.dispatch.isMine(g)) {
+      verbs = ['E:传包']
+      if (!g.driving && focus.seat) verbs.push('F:上车')
+      if (!g.driving && !focus.seat) name = ''
+      if (g.driving) bar = bar.filter((k) => k !== 'E:磁吊')
+    }
     if (g.limited && g.gear.rounds <= g.weapon.ammo && !g.driving)
       this.hint(g, 'rounds', '靠近散落的空桶，回收主武器弹药')
+    if (g.front && !h && !g.driving && g.time > 10 && g.time < 18 && !g.grapple.uses)
+      this.hint(g, 'reel', touch ? '对准高处点「飞索」，对准散件能勾回来' : 'V 勾墙飞过去，勾散件拉回来')
     if (g.eventLeft > 0 && g.event === 0) this.tipUntil = 0
     content(el('tooltip'), this.tip)
     show(
       'tooltip',
-      !!this.tip && this.tipUntil > g.time && g.player.alive && !(g.front && g.driving && !g.flying)
+      !!this.tip && this.tipUntil > g.time && g.player.alive && (!g.front || !!g.driving === this.tipDriving)
     )
     show('prompt', !!name && g.player.alive)
     content(el('thing'), name)
@@ -281,7 +311,11 @@ export class HUD {
     )
     content(
       el('weapon'),
-      rider ? g.controlled!.name : g.reloading > 0 ? '装填 ' + g.reloading.toFixed(1) + 's' : g.weapon.name
+      rider
+        ? (g.front && recipe(g.driving!)) || g.controlled!.name
+        : g.reloading > 0
+          ? '装填 ' + g.reloading.toFixed(1) + 's'
+          : g.weapon.name
     )
     const vehicle = g.front?.vehicle(rider)
     const hp = vehicle ? (vehicle.hp / vehicle.max) * 100 : g.player.hp

@@ -1,7 +1,6 @@
 import { PORT, blocks, inRiver, bridgeAt, bridgeWidth, BANK } from './port.ts'
 import { clamp, v } from './items.ts'
 import type { Vector3 } from 'three'
-import type { Part } from './workshop.ts'
 
 const STEP = 2,
   COLS = PORT.x + 1,
@@ -47,7 +46,7 @@ export class PortRoutes {
         this.terrain[i] = 0
     }
   }
-  refresh(points: Part[], deck: boolean) {
+  refresh(points: { position: Vector3 }[], deck: boolean) {
     if (this.deck !== deck) {
       this.deck = deck
       this.walk.set(this.terrain)

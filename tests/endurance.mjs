@@ -42,6 +42,15 @@ try {
         dead: !document.getElementById('down').hidden,
         driving: text('total') === 'km/h',
         event: text('event'),
+        contract: document.getElementById('dispatch').hidden
+          ? ''
+          : document.querySelector('#dispatch b').textContent,
+        mine:
+          !document.getElementById('dispatch').hidden &&
+          document.getElementById('dispatch').classList.contains('mine'),
+        order:
+          !document.getElementById('marketBtn').hidden &&
+          document.querySelector('#marketBtn span').textContent === '拼单',
       }
     })
   const until = async (n) => {
@@ -65,6 +74,7 @@ try {
   await until(592)
   await up('w')
   await down('Space')
+  await key('q')
   await shot('drive')
   await until(589)
   await up('Space')
@@ -80,6 +90,8 @@ try {
     stalled = 0,
     prevDistance = 0
   const events = new Set()
+  const contracts = new Set()
+  let orders = 0
   const hold = async (k, on) => (on ? down(k) : up(k))
   const release = async () => {
     for (const k of ['w', 'a', 'd', 'Enter', 'Shift']) await up(k)
@@ -89,9 +101,22 @@ try {
     assert.ok(Date.now() - start < 900000, 'match timeout')
     if (s.dead) await release()
     else {
+      if (s.order && passes % 11 === 0) {
+        await release()
+        await key('b')
+        if (await p.locator('#market').isVisible()) {
+          await key(orders % 2 === 0 ? '2' : '3')
+          if (await p.locator('#market').isVisible()) await key('b')
+          else orders++
+        }
+      }
+      if (s.contract) contracts.add(s.contract)
+      if (s.mine && s.contract !== '金袋之王' && passes % 5 === 0) await key('e')
       // Read only visible markers. Relative mouse motion turns the camera like a locked desktop pointer.
       const nav = await p.evaluate(() => {
-        const goal = document.querySelector('.goal.selected:not([hidden])')
+        const parcel = document.querySelector('#parcelPin:not([hidden])')
+        const follow = parcel && parseInt(parcel.querySelector('span').textContent, 10) < 65
+        const goal = follow ? parcel : document.querySelector('.goal.selected:not([hidden])')
         const actors = [...document.querySelectorAll('.actorPin:not([hidden])')].filter((n) =>
           ['red', 'tag'].includes(n.dataset.kind)
         )
@@ -126,6 +151,7 @@ try {
       await hold('d', stalled > 1 && stalled % 6 > 2)
       await hold('w', nav.moving)
       await hold('Shift', nav.moving && !nav.combat)
+      if (passes % 14 === 8 && nav.moving) await key('v')
       if (passes % 19 === 0) await key('3')
       if (passes % 15 === 0) await key('4')
       if (passes % 16 === 6) await key('c')
@@ -154,6 +180,9 @@ try {
   const seconds = Math.round((Date.now() - start) / 1000)
   const bill = await p.locator('#bill').innerText()
   console.log('实耗', seconds, '秒，异变', Array.from(events), bill)
+  console.log('金袋任务', Array.from(contracts), '拼单', orders)
+  assert.ok(contracts.size === 3 && orders > 0)
+  assert.match(bill, /金袋得分/)
   assert.match(bill, /剩余兵力/)
   assert.match(bill, /吨垃圾/)
   assert.ok(s.left < 400 && events.size > 0)

@@ -53,6 +53,7 @@ export const specs = {
   armor: spec('装甲板', 1.99, 0.78, 0.36, 33, 240),
   cannon: spec('黑袋抛射器', 1.48, 0.92, 1.96, 25),
   spring: spec('弹簧床垫', 2.45, 0.37, 2.11, 36, 145),
+  parcel: spec('到付金袋', 1.08, 1.08, 1.08, 8),
   mine: spec('电饭煲地雷', 0.81, 0.54, 0.74, 12, 30),
   camera: spec('小区监控', 0.61, 1.16, 0.65, 13, 60),
 } as const
@@ -89,5 +90,6 @@ export const equipment: Partial<Record<Kind, string>> = {
   cannon: '朝对面抛射黑袋垃圾',
   spring: '踩上去，直接弹飞',
   camera: '标记周围的敌人',
+  parcel: '靠近接包，按 E 传球',
   mine: '敌车靠近就开饭',
 }

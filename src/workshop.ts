@@ -12,6 +12,8 @@ export class Part {
   kind: Kind
   team?: Team
   health: number
+  // Only serviceable parts get a repair limit. A spent mine, drum or detached wreck cannot be recreated.
+  serviceLimit = 0
   at: Vector3
   rot: Quaternion
   rig!: Rig
@@ -126,7 +128,8 @@ function partShape(p: Part) {
   const d = specs[p.kind],
     s = d.size
   let shape: R.ColliderDesc
-  if (p.kind === 'magnet') shape = R.ColliderDesc.cylinder(s.y / 2, s.x / 2)
+  if (p.kind === 'parcel') shape = R.ColliderDesc.ball(s.x / 2)
+  else if (p.kind === 'magnet') shape = R.ColliderDesc.cylinder(s.y / 2, s.x / 2)
   else if (p.kind === 'wheel') shape = R.ColliderDesc.cylinder(s.x / 2, s.y / 2)
   else if (p.kind === 'drum') shape = R.ColliderDesc.cylinder(s.y / 2, s.x / 2)
   else shape = R.ColliderDesc.cuboid(s.x / 2, s.y / 2, s.z / 2)
@@ -137,7 +140,7 @@ function partShape(p: Part) {
     .setTranslation(p.at.x, p.at.y, p.at.z)
     .setCollisionGroups(NORMAL)
     .setFriction(0.68)
-    .setRestitution(0.078)
+    .setRestitution(p.kind === 'parcel' ? 0.54 : 0.078)
     .setActiveEvents(R.ActiveEvents.COLLISION_EVENTS)
 }
 

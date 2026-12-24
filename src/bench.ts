@@ -1,5 +1,7 @@
 import * as T from 'three'
 import { group } from './art.ts'
+import { prop } from './models.ts'
+import type { Plan } from './surplus.ts'
 import { accessory } from './scrap.ts'
 import { gearModel } from './toolModels.ts'
 import { v } from './items.ts'
@@ -43,6 +45,54 @@ export class Bench {
     }
     this.canvas.onpointercancel = this.canvas.onpointerup = () => {
       this.drag = undefined
+    }
+  }
+  // Reuse the armory's WebGL context. The three cards only keep their 2D snapshots.
+  preview(target: HTMLCanvasElement, plan: Plan) {
+    const assembly = group()
+    assembly.add(prop(plan.root, 'blue'))
+    for (const [kind, x, y, z, turn] of plan.fit) {
+      const child = prop(kind, 'blue')
+      child.position.set(x, y, z)
+      child.rotation.y = turn ?? 0
+      assembly.add(child)
+    }
+    const width = 480,
+      height = 308
+    const view = new T.OrthographicCamera(-1, 1, 1, -1, 0.01, 60)
+    view.position.set(-8, 4.8, -9)
+    view.lookAt(0, 0, 0)
+    view.updateMatrixWorld()
+    assembly.updateMatrixWorld()
+    const box = new T.Box3()
+    assembly.traverse((o) => {
+      if (!(o instanceof T.Mesh)) return
+      const transform = view.matrixWorldInverse.clone().multiply(o.matrixWorld)
+      const vertex = o.geometry.getAttribute('position'),
+        point = v()
+      for (let i = 0; i < vertex.count; i++)
+        box.expandByPoint(point.fromBufferAttribute(vertex, i).applyMatrix4(transform))
+    })
+    const size = box.getSize(v()),
+      center = box.getCenter(v())
+    const radius = Math.max(size.y, (size.x * height) / width) * 0.57
+    view.left = center.x - (radius * width) / height
+    view.right = center.x + (radius * width) / height
+    view.top = center.y + radius
+    view.bottom = center.y - radius
+    view.updateProjectionMatrix()
+    this.root.visible = false
+    this.scene.add(assembly)
+    try {
+      this.renderer.setSize(width, height, false)
+      this.renderer.render(this.scene, view)
+      target.width = width
+      target.height = height
+      target.getContext('2d')?.drawImage(this.canvas, 0, 0)
+    } finally {
+      this.scene.remove(assembly)
+      this.root.visible = true
+      this.dirty = true
     }
   }
   show(id: number | Tool, installed = false) {

@@ -207,6 +207,35 @@ export function drawRadar(
     c.fillStyle = '#e5f5fd99'
     c.fill()
   }
+  const bag = f.dispatch
+  if (bag.mode) {
+    const pt = bag.position
+    c.save()
+    if (full && bag.mode === 'express' && bag.owner(g)) {
+      const dest = f.sectors[bag.owner(g) === 'blue' ? 4 : 0].point
+      c.setLineDash([2.1, 1.4])
+      c.strokeStyle = '#ffb51b'
+      c.lineWidth = 1.2
+      c.beginPath()
+      c.moveTo(pt.x, pt.z)
+      c.lineTo(dest.x, dest.z)
+      c.stroke()
+      c.setLineDash([])
+    }
+    if (!bag.isMine(g) || full) {
+      const d = pt.clone().sub(at)
+      d.y = 0
+      if (!full) d.clampLength(0, 44)
+      c.translate(at.x + d.x, at.z + d.z)
+      c.rotate(Math.PI / 4 - (full ? 0 : g.yaw))
+      c.fillStyle = bag.mode === 'hot' && bag.remaining(g) <= 5 ? '#ff5826' : '#ffdb1a'
+      c.strokeStyle = '#2b1a0a'
+      c.lineWidth = 1
+      c.fillRect(-3.1, -3.1, 6.2, 6.2)
+      c.strokeRect(-3.1, -3.1, 6.2, 6.2)
+    }
+    c.restore()
+  }
   c.translate(at.x, at.z)
   c.rotate(-g.yaw)
   c.beginPath()

@@ -2,6 +2,8 @@ import R from '@dimforge/rapier3d-compat'
 import {
   createElement,
   BookOpen,
+  Package,
+  PackageOpen,
   Flag,
   TrafficCone,
   Crosshair,
@@ -22,6 +24,7 @@ import {
 } from 'lucide'
 import { Game } from './game.ts'
 import { Deployment } from './deployment.ts'
+import { Market } from './market.ts'
 import { restoreChoices } from './arsenal.ts'
 import { timeText } from './front.ts'
 import { View } from './view.ts'
@@ -36,6 +39,8 @@ import iconsLicense from '../node_modules/lucide/LICENSE?raw'
 
 const icons = {
   book: BookOpen,
+  package: Package,
+  box: PackageOpen,
   flag: Flag,
   cone: TrafficCone,
   crosshair: Crosshair,
@@ -95,6 +100,26 @@ function save(key: string, val: string) {
   }
 }
 
+// One stamp on the receipt celebrates what the player actually did, even on the losing side.
+function stamp(game: Game) {
+  const f = game.front!
+  if (game.stunt.returns >= 2) return '拒收专业户'
+  if (f.dispatch.passes >= 2) return '金牌二传手'
+  if (game.grapple.interceptions) return '半路截胡'
+  if (f.dispatch.deliveries) return '使命必达'
+  if (game.stunt.launches) return '本人已发货'
+  if (game.gear.revives >= 3) return '救人要紧'
+  if (game.gear.repairs >= 3) return '胶带管够'
+  if (game.surplus.stopped >= 3) return '本港禁炮'
+  if (game.assembled >= 4) return '散装工程师'
+  if (f.secured >= 4) return '占地为王'
+  if (game.detached >= 5) return '拆迁队长'
+  if (game.grapple.uses >= 5) return '上班靠飞'
+  if (f.disabled >= 3) return '专治堵车'
+  if (game.knockouts >= 20) return '清运标兵'
+  if (game.surplus.count >= 3) return '拼单达人'
+  return game.result === 'blue' ? '准时下班' : '明天再来'
+}
 async function start() {
   const view = new View(canvas)
   await Promise.all([view.load(), R.init()])
@@ -136,7 +161,7 @@ async function start() {
     save('muted', sound.enabled ? 'no' : 'yes')
   }
   soundIcon()
-  let state: 'lobby' | 'play' | 'paused' | 'result' | 'tactics' = 'lobby'
+  let state: 'lobby' | 'play' | 'paused' | 'result' | 'tactics' | 'market' = 'lobby'
   let beforeMap: 'lobby' | 'play' | 'paused' = 'lobby'
   let overlay: 'manual' | 'credits' | undefined
   let guideReturn = false
@@ -165,6 +190,7 @@ async function start() {
     show('tools', state === 'lobby' || play)
     show('result', state === 'result')
     show('tactics', state === 'tactics')
+    show('market', state === 'market')
     show('touch', play && input.touch)
     if (play) {
       sound.unlock()
@@ -193,7 +219,9 @@ async function start() {
         content(el('keep'), f ? '去自由试验' : '留在场内拆装')
         if (f) {
           el('bill').innerHTML =
-            '<p>退货港　·　货运回执</p><p>用时 <b>' +
+            '<p>退货港回执 <b class="seal">' +
+            stamp(game) +
+            '</b></p><p>用时 <b>' +
             timeText(game.matchTime) +
             '</b></p><p>剩余兵力 <b>' +
             Math.ceil(f.reserves.blue) +
@@ -213,6 +241,16 @@ async function start() {
             game.gear.repairs +
             ' / ' +
             game.gear.scans +
+            '</b></p><p>拼单 / 接袋 / 传成 <b>' +
+            game.surplus.count +
+            ' / ' +
+            f.dispatch.pickups +
+            ' / ' +
+            f.dispatch.passes +
+            '</b></p><p>金袋得分 · 蓝 / 红 <b>' +
+            Math.ceil(f.dispatch.paid.blue) +
+            ' / ' +
+            Math.ceil(f.dispatch.paid.red) +
             '</b></p><p>800 吨垃圾运费 <b>' +
             (won ? '对岸到付' : '本队承担') +
             '</b></p>'
@@ -282,6 +320,18 @@ async function start() {
     sound.click()
     if (station.first) game.notice('占住三处签收台，让对岸付运费')
   }
+  const market = new Market(station, () => display('play'))
+  function shop() {
+    if (state !== 'play' || !game.front || !game.moving) return
+    if (game.driving || game.shop.grip) {
+      game.notice(game.driving ? '下车后可以拼单' : '放下手里的东西再拼单')
+      return
+    }
+    display('market')
+    sound.pause()
+    market.open(game)
+  }
+  button('marketBtn').onclick = shop
   button('deploy').onclick = () => field(true, true)
   button('locate').onclick = () => field()
   button('mapResume').onclick = applyField
@@ -349,6 +399,10 @@ async function start() {
       return
     }
     if (action === 'escape') {
+      if (state === 'market') {
+        display('play')
+        return
+      }
       if (state === 'tactics') {
         button('exitMap').click()
         return
@@ -359,7 +413,7 @@ async function start() {
     if (action === 'pause' && state === 'play') display('paused')
     if (action === 'help') dialog('manual')
     if (action === 'mute') mute()
-    if (action === 'battle') switchMatch()
+    if (action === 'battle') game.front ? shop() : switchMatch()
     if (action === 'map' || action === 'loadout') field(action === 'loadout')
   }
   window.addEventListener('resize', () => {
@@ -369,6 +423,7 @@ async function start() {
   window.addEventListener('keydown', (e) => {
     if (overlay && e.key !== 'Tab') return
     if (e.defaultPrevented) return
+    if (state === 'market' && !e.repeat && !e.ctrlKey && !e.metaKey) market.key(e)
     if (state === 'tactics' && !e.repeat && !e.ctrlKey && !e.metaKey) {
       if (e.code === 'KeyL') {
         e.preventDefault()
@@ -381,7 +436,10 @@ async function start() {
         return
       }
     }
-    if (e.key === 'Tab' && (overlay || state === 'paused' || state === 'result' || state === 'tactics')) {
+    if (
+      e.key === 'Tab' &&
+      (overlay || state === 'paused' || state === 'result' || state === 'tactics' || state === 'market')
+    ) {
       const panel = el(overlay ?? state)
       const nodes = Array.from(panel.querySelectorAll<HTMLElement>('button,summary,input')).filter(
         (n) => n.getClientRects().length && !n.matches(':disabled')

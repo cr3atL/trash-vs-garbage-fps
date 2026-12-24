@@ -10,6 +10,7 @@ import { BANK, HQ, PORT, positions } from './port.ts'
 import type { PortSite } from './port.ts'
 import { PortRoutes } from './navigation.ts'
 import { SquadAid } from './squad.ts'
+import { Dispatch } from './dispatch.ts'
 
 export const RESERVES = 555
 const drain = [0, 0, 0, 0.78, 1.14, 1.46]
@@ -99,6 +100,7 @@ export type Machine = {
   stalled: number
   avoid: number
   order: Order
+  temporary?: boolean
   selected: boolean
   lastHit: number
   jammedUntil: number
@@ -118,6 +120,7 @@ export class Front {
   losses = 0
   disabled = 0
   aid = new SquadAid()
+  dispatch = new Dispatch()
   private support = false
   private rallied = { blue: 0, red: 0 }
   private nextRally = { blue: 0, red: 0 }
@@ -141,27 +144,31 @@ export class Front {
     this.sectors = site.relays.map((p, i) => new Sector(i, p))
     for (const seat of [site.blue, site.red, site.flyer, site.aircraft, ...site.fleet]) {
       const max = seat.kind === 'van' ? 390 : 250
-      const team = seat.rig.team!
-      const ai = site.fleet.includes(seat)
-      this.machines.push({
-        seat,
-        home: seat.position,
-        team,
-        ai,
-        hp: max,
-        max,
-        disabled: 0,
-        fire: 0,
-        stalled: 0,
-        avoid: 0,
-        order: { objective: seat.position.x < 0 ? 1 : 3, review: 20 },
-        selected: false,
-        lastHit: -5,
-        jammedUntil: 0,
-        charge: 0,
-      })
+      this.register(seat, seat.rig.team!, max, site.fleet.includes(seat))
     }
     this.refreshRoutes()
+  }
+  register(seat: Part, team: Team, max: number, ai: boolean, temporary = false) {
+    const m: Machine = {
+      seat,
+      home: seat.position,
+      team,
+      ai,
+      hp: max,
+      max,
+      temporary,
+      disabled: 0,
+      fire: 0,
+      stalled: 0,
+      avoid: 0,
+      order: { objective: seat.position.x < 0 ? 1 : 3, review: 20 },
+      selected: false,
+      lastHit: -5,
+      jammedUntil: 0,
+      charge: 0,
+    }
+    this.machines.push(m)
+    return m
   }
   get deck() {
     return this.currentBridge
@@ -207,7 +214,10 @@ export class Front {
       b.rig.body.isValid() &&
       b.position.distanceToSquared(this.bridgeAt) < 2 &&
       UP.clone().applyQuaternion(b.rotation).y > 0.84
-    this.routes.refresh(this.site.relays, this.currentBridge)
+    this.routes.refresh(
+      this.dispatch.mode ? [...this.site.relays, this.dispatch] : this.site.relays,
+      this.currentBridge
+    )
     this.roads.refresh(this.site.relays, this.currentBridge)
   }
   report(g: Game, text: string, tint: Team) {
@@ -250,7 +260,12 @@ export class Front {
       if (s.id === enemyBank && !defense && raid) rank -= 118
       if (s.id === 4 - enemyBank && s.pressured && lane === 0) rank -= 73
       if (team === 'blue' && lane === 3 && this.focus?.id === s.id) rank -= 205
-      if (this.flanks[team]?.lane === s.id && !defense && id % 2 === 0) rank -= 140
+      if (
+        this.flanks[team]?.lane === s.id &&
+        (!defense || s.pressured) &&
+        id % 4 === this.flanks[team]!.lane - 1
+      )
+        rank -= 142
       if (rank < best) {
         best = rank
         order.objective = s.id
@@ -259,6 +274,8 @@ export class Front {
     return this.sectors[order.objective]
   }
   destination(g: Game, a: Fighter, at: Vector3) {
+    const courier = this.dispatch.route(g, a, at, this.routes)
+    if (courier) return courier
     let work = this.orders.get(a.index)
     if (!work) {
       work = { objective: 2, review: 0 }
@@ -289,15 +306,18 @@ export class Front {
     }
     if (g.time < this.nextRally[team] || g.time < 45) return
     const losing =
-      this.held[enemy] >= 4 || (this.held[team] < 2 && this.reserves[enemy] - this.reserves[team] > 84)
+      this.held[enemy] >= 4 ||
+      (this.held[team] <= 2 &&
+        this.held[team] <= this.held[enemy] &&
+        this.reserves[enemy] - this.reserves[team] > 78)
     this.rallied[team] = clamp(this.rallied[team] + (losing ? 0.1 : -0.1), 0, 12)
     if (this.rallied[team] < 9) return
-    const lane = [1, 3]
-      .map((id) => this.sectors[id])
-      .sort((a, b) => a[enemy] - b[enemy] || a[team] - b[team])[0].id
+    const risk = (s: Sector) =>
+      s[enemy] + (s.moving ? 8 : 0) + (s.owner === team ? 12 : 0) + (s.id === 1 && !this.deck ? 3 : 0)
+    const lane = [this.sectors[1], this.sectors[3]].sort((a, b) => risk(a) - risk(b))[0].id
     const pos = v(lane === 1 ? -93 : 93, 17, side(team) * 45)
     const radio = g.shop.make('spawn', pos, angle(team === 'red' ? Math.PI : 0), team).root
-    radio.health = 165
+    radio.serviceLimit = radio.health = 165
     this.flanks[team] = { radio, lane, until: g.time + 65 }
     this.rallied[team] = 0
     this.nextRally[team] = g.time + 105
@@ -320,6 +340,12 @@ export class Front {
   deploymentPoint(g: Game, index: number) {
     if (index === -2) return HQ
     if (index === -3) return this.radioPoint(g, this.flanks.blue?.radio, 'blue')
+    if (index === -5) {
+      const pad = this.radioPoint(g, g.surplus.radio(g), 'blue')
+      if (pad && !g.actors.some((a) => a.team === 'red' && a.alive && a.pos.distanceToSquared(pad) < 12 ** 2))
+        return pad
+      return
+    }
     if (index === -4) {
       const beacon = g.gear.placed.find((p) => p.tool === 'beacon' && p.until > g.time)
       return this.radioPoint(g, beacon?.part, 'blue')
@@ -333,10 +359,12 @@ export class Front {
     const selected = this.sectors[this.spawn]
     const radio =
       a === g.player
-        ? this.spawn === -3 || this.spawn === -4
+        ? this.spawn <= -3
           ? this.deploymentPoint(g, this.spawn)
           : undefined
-        : a.index % 2 === 0
+        : this.flanks[team] &&
+            a.index % 4 === this.flanks[team]!.lane - 1 &&
+            this.sectors[this.flanks[team]!.lane].owner !== team
           ? this.radioPoint(g, this.flanks[team]?.radio, team)
           : undefined
     if (radio) return g.safePoint(radio, 2.25 + (a.index % 3) * 0.75, a.body, 1, a.index + g.time)
@@ -387,10 +415,11 @@ export class Front {
       participants.push({
         pos: a.pos,
         team: a.team,
-        weight: a === g.player ? (g.gear.active.role === 0 ? 3.5 : 2) : 1,
+        weight: a === g.player && !this.dispatch.isMine(g) ? (g.gear.active.role === 0 ? 2.5 : 1.75) : 1,
       })
     }
-    if (g.controlled && g.driving?.team) participants.push({ pos: own, team: g.driving.team, weight: 3 })
+    if (g.controlled && g.driving?.team)
+      participants.push({ pos: own, team: g.driving.team, weight: this.dispatch.isMine(g) ? 1.75 : 2.5 })
     for (const m of this.machines) {
       if (
         m.ai &&
@@ -487,7 +516,7 @@ export class Front {
     if (rig === g.driving) g.emit({ type: 'hurt', at: source ?? attacker?.pos, value: amount * 0.43 })
     if (m.hp) return
     const teamLost = rig.team ?? m.team
-    this.reserves[teamLost] = Math.max(0, this.reserves[teamLost] - 3)
+    if (!m.temporary) this.reserves[teamLost] = Math.max(0, this.reserves[teamLost] - 3)
     if (rig === g.driving) {
       g.leave()
       g.notice('载具瘫痪，已弹出驾驶员')
@@ -557,6 +586,7 @@ export class Front {
     const origin = cannon.position
     let best = m.seat.kind === 'bath' ? 32 : 53
     let aim: Vector3 | undefined
+    let subject: Fighter | Part | undefined
     for (const other of this.machines) {
       if (
         !other.hp ||
@@ -572,6 +602,7 @@ export class Front {
       if (h?.part?.rig === other.seat.rig) {
         best = dist * 0.76
         aim = other.seat.position
+        subject = other.seat
       }
     }
     for (const a of g.actors) {
@@ -582,16 +613,17 @@ export class Front {
       if (g.shop.ray(origin, dir.normalize(), d + 0.1, r.body)?.handle === a.collider.handle) {
         best = d
         aim = a.pos
+        subject = a
       }
     }
-    if (!aim) {
+    const point = g.bots.track(g, cannon, subject, aim)
+    if (aim) cannon.bearing = heading(aim.clone().sub(origin))
+    if (!point) {
       m.fire = g.time + 0.28
       return
     }
     const t = i * 7.3 + g.time * 3.2
-    aim.addScaledVector(v(Math.sin(t), Math.cos(t * 1.36), Math.sin(t * 2.3)), 0.022 * best)
-    cannon.bearing = heading(aim.clone().sub(origin))
-    g.cannon(cannon, aim, false)
+    g.cannon(cannon, point, false)
     m.fire = g.time + 1.31 + Math.abs(Math.cos(t)) * 0.67
   }
   drive(g: Game) {
@@ -650,6 +682,7 @@ export class Front {
         this.report(g, this.deck ? '西桥恢复通行' : '西桥中断 · 增援改道', this.deck ? 'blue' : 'red')
     }
     if (this.tickCount % 6 === 0) this.capture(g, 0.1)
+    this.dispatch.tick(g, this.routes)
     this.aid.tick(g)
     if (g.player.alive && g.player.hp < 100 && this.lastDamage + 5 < g.time)
       g.player.hp = Math.min(100, g.player.hp + STEP * 10)

@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { angle, clamp, copy, forward, isMotor, specs, UP, v } from './items.ts'
 import { textures } from './art.ts'
+import { FieldFX } from './fieldFX.ts'
 import { gunModel, prop, worker } from './models.ts'
 import { accessory, payload, scrapWeapon } from './scrap.ts'
 import { fitted, primaries } from './arsenal.ts'
@@ -42,6 +43,7 @@ type Particle = {
 export class View {
   renderer: T.WebGLRenderer
   scene = new T.Scene()
+  private field = new FieldFX(this.scene)
   camera = new T.PerspectiveCamera(65, 1, 0.041, 165)
   hands = new T.Scene()
   private action = new ToolPose(this.hands)
@@ -312,8 +314,15 @@ export class View {
         p.bearing !== undefined &&
         p.rig !== game.shop.grip?.rig &&
         (p.kind === 'guard' || (weapon && (p.rig.find('sight') || game.front?.isDriving(p.rig))))
-      )
-        o.quaternion.copy(angle(p.bearing))
+      ) {
+        const last = o.userData.aim as T.Quaternion | undefined
+        if (game.front) {
+          const aim = last ?? p.rotation
+          aim.rotateTowards(angle(p.bearing), dt * 6.7)
+          o.userData.aim = aim
+          o.quaternion.copy(aim)
+        } else o.quaternion.copy(angle(p.bearing))
+      }
       if (p === p.rig.root && p.kind !== 'plate' && p.kind !== 'wall' && p.kind !== 'deck') {
         const sz = specs[p.kind].size
         const dir = forward(p.rotation)
@@ -737,6 +746,7 @@ export class View {
     this.arena(game)
     this.patrol?.show(menu && !!game.front, this.camera, this.reduced ? 0 : this.t)
     this.renderEntities(game, dt, menu)
+    this.field.render(game, menu, this.camera, c.aim)
     this.select(game, menu, focus)
     const renderer = this.renderer
     if (renderer.shadowMap.autoUpdate === menu) {

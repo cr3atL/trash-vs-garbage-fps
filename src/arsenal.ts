@@ -116,7 +116,7 @@ export const tools = {
   rush: { name: '过期咖啡', short: '咖啡', note: '喝完 8 秒内提速，换弹时间减半。', cool: 22 },
   spring: { name: '弹簧床垫', short: '床垫', note: '铺在脚前，踩上去就能翻越掩体。', cool: 16 },
   sofa: { name: '废沙发工事', short: '沙发', note: '落地形成可搬动的掩体，能挡子弹。', cool: 14 },
-  tape: { name: '万能胶带', short: '维修', note: '修复身边的友军载具，也能在西桥缺口补桥。', cool: 7 },
+  tape: { name: '万能胶带', short: '维修', note: '抢修友方载具和设施，也能在西桥缺口补桥。', cool: 7 },
   rocket: { name: '煤气罐火箭', short: '火箭', note: '直射反载具，命中两发能拆掉西桥。', cool: 8 },
   mine: { name: '电饭煲地雷', short: '地雷', note: '敌车靠近就炸，埋好后还能搬家。', cool: 17 },
   fridge: { name: '爱心剩饭冰箱', short: '补给', note: '给附近友军回血，补满弹匣并加速装备恢复。', cool: 23 },

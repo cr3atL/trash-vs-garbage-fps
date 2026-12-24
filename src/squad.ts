@@ -37,6 +37,9 @@ export class SquadAid {
   private checkAt = 0
   revivals = { blue: 0, red: 0 }
   repairs = { blue: 0, red: 0 }
+  forget(m: Machine) {
+    for (const [a, job] of this.jobs) if (job.patient === m) this.jobs.delete(a)
+  }
   target(a: Fighter) {
     const job = this.jobs.get(a)
     return job && point(job.patient)

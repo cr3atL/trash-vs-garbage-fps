@@ -22,8 +22,8 @@ export class Input {
   private keys = new Set<string>()
   private pointers = new Map<number, { action: string; x: number; y: number }>()
   private mouse = false
-  private dragging = false
-  private pendingClick?: { x: number; y: number; since: number }
+  private dragFrom?: { x: number; y: number }
+  private pressedAt?: number
   private dragOnly = false
   private locking = false
   private wasLocked = false
@@ -68,18 +68,14 @@ export class Input {
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) this.blur()
     })
+    // Pointer lock delivers relative mouse motion. Unlocked drags use pointer events below.
     document.addEventListener('mousemove', (e) => {
-      if (!this.active || this.touch) return
-      if (this.pendingClick) {
-        if (Math.hypot(e.clientX - this.pendingClick.x, e.clientY - this.pendingClick.y) < 4) return
-        this.pendingClick = undefined
-      }
-      if (this.locked || this.dragging) this.moveView(e.movementX, e.movementY, this.control.aim)
+      if (this.active && !this.touch && this.locked) this.moveView(e.movementX, e.movementY, this.control.aim)
     })
     canvas.addEventListener('pointerdown', (e) => {
       if (!this.active) return
-      e.preventDefault()
       if (e.pointerType !== 'mouse') {
+        e.preventDefault()
         if (!this.has('look')) this.track(e, 'look')
       } else {
         if (this.touch) {
@@ -90,10 +86,13 @@ export class Input {
         if (e.button === 0) {
           // In embedded pages without pointer lock, a drag turns the camera even while carrying.
           if (this.locked) this.trigger()
-          else this.pendingClick = { x: e.clientX, y: e.clientY, since: performance.now() }
+          else this.pressedAt = this.game.time
         }
         if (e.button === 2) this.control.aim = true
-        this.dragging = true
+        if (!this.locked) {
+          this.dragFrom = { x: e.clientX, y: e.clientY }
+          if (this.dragOnly && e.isTrusted) canvas.setPointerCapture(e.pointerId)
+        }
       }
     })
     window.addEventListener('mousedown', (e) => {
@@ -126,6 +125,7 @@ export class Input {
         }
         if (act === 'primaryTool' || act === 'secondTool' || act === 'toss')
           g.gear.use(g, act === 'primaryTool' ? 0 : act === 'secondTool' ? 1 : 2)
+        if (act === 'stunt') g.stunt.use(g)
         if (act === 'aim') this.control.aim = !this.control.aim
         if (act === 'fire') {
           if (g.shop.grip) {
@@ -139,7 +139,7 @@ export class Input {
           else g.switchGun()
         }
         if (act === 'grab') {
-          if (g.hook) g.grab()
+          if (g.hook || g.front?.dispatch.isMine(g)) g.grab()
           else if (g.driving) g.recover()
           else if (this.mobileHold) {
             g.drop()
@@ -156,8 +156,9 @@ export class Input {
           this.mobileHold = false
         }
         if (act === 'extra' && !g.flying) {
-          if (this.motorAvailable()) g.switchMotor()
-          else g.disrupt()
+          if (g.front && !g.driving && !g.shop.grip) g.grapple.use(g)
+          else if (this.motorAvailable()) g.switchMotor()
+          else g.manualEvent()
         }
         if (act === 'near' || act === 'far') g.shop.reach(act === 'near' ? -0.19 : 0.19)
       })
@@ -175,6 +176,10 @@ export class Input {
       }
     })
     window.addEventListener('pointermove', (e) => {
+      if (e.pointerType === 'mouse') {
+        this.dragView(e)
+        return
+      }
       const p = this.pointers.get(e.pointerId)
       if (!p || !this.active) return
       if (p.action === 'pad') this.stick(e)
@@ -196,8 +201,8 @@ export class Input {
       this.pointers.delete(e.pointerId)
       if (e.pointerType === 'mouse') {
         if (e.type === 'pointercancel') {
-          this.pendingClick = undefined
-          this.mouse = this.control.aim = this.dragging = false
+          this.pressedAt = this.dragFrom = undefined
+          this.mouse = this.control.aim = false
         } else this.releaseMouse(e)
       }
     }
@@ -207,8 +212,19 @@ export class Input {
   get locked() {
     return document.pointerLockElement === canvas
   }
+  private dragView(e: MouseEvent) {
+    if (!this.active || this.locked || !this.dragFrom || this.touch) return
+    const dx = e.clientX - this.dragFrom.x,
+      dy = e.clientY - this.dragFrom.y
+    if (!dx && !dy) return
+    if (this.pressedAt !== undefined && Math.hypot(dx, dy) < 4) return
+    this.pressedAt = undefined
+    this.dragFrom.x = e.clientX
+    this.dragFrom.y = e.clientY
+    this.moveView(dx, dy, this.control.aim)
+  }
   private trigger() {
-    this.pendingClick = undefined
+    this.pressedAt = undefined
     if (this.game.shop.grip) {
       this.game.drop(false, true)
       return
@@ -218,11 +234,12 @@ export class Input {
   }
   private releaseMouse(e: MouseEvent) {
     if (e.button === 0 || !(e.buttons & 1)) {
-      if (this.active && this.pendingClick) this.trigger()
+      this.dragView(e)
+      if (this.active && this.pressedAt !== undefined) this.trigger()
       this.mouse = false
     }
     if (e.button === 2 || !(e.buttons & 2)) this.control.aim = false
-    if (!e.buttons) this.dragging = false
+    if (!e.buttons) this.dragFrom = undefined
   }
   private blur() {
     if (this.active) this.action('pause')
@@ -289,7 +306,8 @@ export class Input {
         g.switchMotor()
         break
       case 'KeyQ':
-        g.switchGun()
+        if (g.driving && g.front) g.stunt.use(g)
+        else g.switchGun()
         break
       case 'Digit1':
         g.switchGun(g.front ? g.gear.active.primary : 0)
@@ -320,10 +338,11 @@ export class Input {
         g.reload()
         break
       case 'KeyT':
-        g.disrupt()
+        g.manualEvent()
         break
       case 'KeyV':
         if (g.driving) g.chase = !g.chase
+        else g.grapple.use(g)
         break
       case 'KeyP':
         this.action('pause')
@@ -335,6 +354,7 @@ export class Input {
         this.action('mute')
         break
       case 'KeyB':
+        e.preventDefault()
         this.action('battle')
         break
       case 'Backspace':
@@ -348,7 +368,7 @@ export class Input {
     this.game.look(x * mult, y * mult, rotate)
   }
   poll() {
-    if (this.pendingClick && !this.game.shop.grip && performance.now() - this.pendingClick.since > 185)
+    if (this.pressedAt !== undefined && !this.game.shop.grip && this.game.time - this.pressedAt > 0.185)
       this.trigger()
     const c = this.control,
       keys = this.keys
@@ -372,11 +392,11 @@ export class Input {
     return c
   }
   clear() {
-    this.pendingClick = undefined
+    this.pressedAt = this.dragFrom = undefined
     this.keys.clear()
     this.pointers.clear()
     this.control = controls()
-    this.mouse = this.dragging = this.mobileHold = false
+    this.mouse = this.mobileHold = false
     this.center()
   }
   begin() {
@@ -422,6 +442,9 @@ export class Input {
       drive = !!g.driving,
       focus = g.focus()
     const motor = this.motorAvailable()
+    const holding = !!g.front?.dispatch.isMine(g)
+    const reel = !!g.front && !drive && !grip
+    const cooldown = Math.max(0, Math.ceil(g.grapple.readyAt - g.time))
     const canSplit = !!grip && grip.rig.parts.length > 1
     const mark = [
       !!grip,
@@ -437,6 +460,10 @@ export class Input {
       g.player.alive,
       !!focus.guard,
       canSplit,
+      holding,
+      cooldown,
+      !!g.grapple.line,
+      drive ? g.stunt.label(g) : '',
     ].join()
     if (mark === this.touchAction) return
     this.touchAction = mark
@@ -444,23 +471,27 @@ export class Input {
     show('use', !!grip?.candidate || drive || !!focus.seat)
     show('switch', !grip)
     show('split', canSplit)
+    show('stunt', drive && !!g.front && g.player.alive)
+    if (drive) content(el('stunt'), g.stunt.label(g))
     for (const id of ['turn', 'near', 'far']) show(id, !!grip)
     content(el('use'), drive ? '下车' : grip ? '放下' : '上车')
     content(
       el('grab'),
-      g.hook
-        ? g.hoist.load
-          ? '松钩'
-          : '吊起'
-        : drive
-          ? '扶正'
-          : grip
-            ? grip.candidate
-              ? '装上'
-              : '放下'
-            : focus.guard
-              ? '打包'
-              : '抓取'
+      holding
+        ? '传包'
+        : g.hook
+          ? g.hoist.load
+            ? '松钩'
+            : '吊起'
+          : drive
+            ? '扶正'
+            : grip
+              ? grip.candidate
+                ? '装上'
+                : '放下'
+              : focus.guard
+                ? '打包'
+                : '抓取'
     )
     content(
       el('fire'),
@@ -474,7 +505,21 @@ export class Input {
             ? '投掷'
             : '开火'
     )
-    content(el('extra'), g.flying ? '下降' : motor ? '动力' : '异变')
+    content(
+      el('extra'),
+      g.flying
+        ? '下降'
+        : reel
+          ? g.grapple.line
+            ? '断开'
+            : cooldown
+              ? cooldown + 's'
+              : '飞索'
+          : motor
+            ? '动力'
+            : '异变'
+    )
+    el('extra').classList.toggle('charging', reel && !!cooldown && !g.grapple.line)
     content(el('jump'), g.flying ? '上升' : drive ? '刹车' : '跳跃')
     el('switch').setAttribute('aria-label', drive ? '切换视角' : '切换武器')
   }

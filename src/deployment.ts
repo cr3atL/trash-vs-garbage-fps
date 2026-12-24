@@ -18,6 +18,7 @@ import type { Choices, Tool } from './arsenal.ts'
 import { drawRadar, percent } from './radar.ts'
 import { colors } from './front.ts'
 import { Bench } from './bench.ts'
+import type { Plan } from './surplus.ts'
 
 function control(text: string, on: boolean, click: () => void) {
   const btn = document.createElement('button')
@@ -37,6 +38,10 @@ export class Deployment {
   activeSlot = 0
   armory = false
   private bench?: Bench
+  preview(target: HTMLCanvasElement, plan: Plan) {
+    const bench = (this.bench ??= new Bench())
+    bench.preview(target, plan)
+  }
   private order = -1
   private spawn = -1
   private userOrder = false
@@ -62,7 +67,16 @@ export class Deployment {
     this.game = g
     this.choices = structuredClone(choices)
     this.first = first
-    el('fieldOrders').querySelector('p')!.hidden = !first
+    const mission = el('fieldOrders').querySelector('p')!
+    const bag = g.front!.dispatch
+    mission.hidden = !first && !bag.mode
+    mission.classList.toggle('delivery', !!bag.mode)
+    content(
+      mission,
+      bag.contract
+        ? bag.contract.name + ' · ' + bag.remaining(g) + 's　' + bag.contract.goal
+        : '一船垃圾，两岸拒收。占住三座签收台，耗尽对方兵力。'
+    )
     this.activeSlot = 0
     this.spawn = g.front!.deploymentPoint(g, g.front!.spawn) ? g.front!.spawn : -1
     this.order = g.front!.focus?.id ?? -1
@@ -119,11 +133,22 @@ export class Deployment {
     const options = [-2, -1, 0, 1, 2, 3, 4]
     if (f.deploymentPoint(g, -3)) options.push(-3)
     if (f.deploymentPoint(g, -4)) options.push(-4)
+    if (g.surplus.radio(g)) options.push(-5)
     el('spawnList').replaceChildren(
       ...options.map((i) => {
         const pos = f.deploymentPoint(g, i)
         const btn = control(
-          i === -4 ? '打卡机' : i === -3 ? '侧翼' : i === -2 ? '基地' : i === -1 ? '自动' : f.sectors[i].key,
+          i === -5
+            ? '营业厅'
+            : i === -4
+              ? '打卡机'
+              : i === -3
+                ? '侧翼'
+                : i === -2
+                  ? '基地'
+                  : i === -1
+                    ? '自动'
+                    : f.sectors[i].key,
           this.spawn === i,
           () => {
             this.spawn = i
@@ -131,6 +156,7 @@ export class Deployment {
           }
         )
         btn.disabled = i !== -1 && !pos
+        if (i === -5 && btn.disabled) btn.title = '被敌人压制或正在搬运'
         if (i >= 0) btn.title = f.sectors[i].title + (btn.disabled ? ' · 暂不可用' : '')
         return btn
       })

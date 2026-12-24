@@ -41,6 +41,7 @@ export class Gear {
   rushing = 0
   private update = 0
   private issued = 0
+  private served = new Map<number, number>()
   private hops = new Map<number, number>()
   private spot<T extends Fighter | Machine>(g: Game, marks: Map<T, number>, a: T, length: number) {
     const until = marks.get(a) ?? 0
@@ -162,6 +163,7 @@ export class Gear {
       const rig = g.shop.make(kind, at, rotation, 'blue')
       if (!rig.root.health) rig.root.health = kind === 'sofa' ? 250 : 145
       if (kind === 'spawn') rig.root.health = 115
+      if (kind !== 'mine') rig.root.serviceLimit = rig.root.health
       this.placed.push({ tool, part: rig.root, until: g.time + (kind === 'spawn' ? 180 : 52) })
       // One radio/camera or two pieces of other gear can be maintained at a time.
       const previous = this.placed.filter((p) => p.tool === tool && g.shop.parts.has(p.part.id))
@@ -171,6 +173,12 @@ export class Gear {
     }
     g.notice('前面放不下，换块空地')
     return false
+  }
+  servicePart(aim?: Part) {
+    if (!aim || aim.rig.team !== 'blue') return
+    const damaged = (p: Part) => p.health > 0 && p.health < p.serviceLimit
+    if (damaged(aim)) return aim
+    return aim.rig.parts.find(damaged)
   }
   private used(g: Game, tool: Tool) {
     this.readyAt[tool] = g.time + tools[tool].cool
@@ -212,8 +220,24 @@ export class Gear {
       }
       const ray = g.eyeRay(repair ? 12 : 94)
       const m = f.vehicle(ray?.part?.rig)
+      if (repair && ray?.part && (!m || (m.hp === m.max && m.jammedUntil <= g.time))) {
+        const part = this.servicePart(ray.part)
+        if (part) {
+          const added = Math.min(95, part.serviceLimit - part.health)
+          part.health += added
+          this.repairs++
+          this.used(g, tool)
+          g.emit({ type: 'join', at: part.position, text: '抢修 · ' + part.name + ' +' + Math.ceil(added) })
+          g.emit({ type: 'spark', at: part.position, tint: TINT.blue, value: 2 })
+          return
+        }
+        if (ray.part.rig.team === 'blue' && ray.part.rig.parts.some((p) => p.serviceLimit > 0)) {
+          g.notice('连个划痕都没有')
+          return
+        }
+      }
       if (!m || m.seat.rig.team !== (repair ? 'blue' : 'red')) {
-        g.notice(repair ? '对准 12 米内的蓝方载具' : '对准敌方载具')
+        g.notice(repair ? '对准 12 米内的蓝方载具或设施' : '对准敌方载具')
         return
       }
       if (repair) {
@@ -277,7 +301,7 @@ export class Gear {
         }
         continue
       }
-      if (p.tool !== 'spring') continue
+      if (p.tool !== 'spring' || p.part.rig.find('engine')) continue
       const at = p.part.position
       for (const a of g.actors) {
         if (!a.alive || (g.driving && a === g.player) || (this.hops.get(a.index) ?? 0) > g.time) continue
@@ -327,32 +351,50 @@ export class Gear {
           g.explode(at, g.player, 7.4, 2)
         }
       } else if (p.tool === 'fridge') {
-        for (const a of g.actors) {
-          if (
-            a.team !== 'blue' ||
-            !a.alive ||
-            (a === g.player && g.driving) ||
-            a.pos.distanceToSquared(at) > 8.5 ** 2
-          )
-            continue
-          if (a.hp < 100 && this.issued < g.time) {
-            this.supplies++
-            this.issued = g.time + 2
-          }
-          a.hp = Math.min(100, a.hp + 4)
-          if (a === g.player) {
-            this.rounds = this.maxRounds
-            if (!g.reloading && !g.cooldown) this.topUp(g)
-            for (const id of this.activeSlots)
-              if (id !== 'fridge' && this.remaining(g, id) > 0) this.readyAt[id]! -= 0.32
-          }
-        }
+        this.resupply(g, at, p.part.rig.team ?? 'blue')
       }
     }
     if (this.atSupply(g)) this.rounds = this.maxRounds
     if (this.queued && this.atSupply(g)) {
       this.issue(g, this.queued)
       g.emit({ type: 'swap', text: '已换装 · ' + g.weapon.name })
+    }
+  }
+  resupply(g: Game, at: Vector3, team: 'blue' | 'red') {
+    for (const a of g.actors) {
+      if (
+        a.team !== team ||
+        !a.alive ||
+        (a === g.player && g.driving) ||
+        a.pos.distanceToSquared(at) > 8.5 ** 2 ||
+        (this.served.get(a.index) ?? 0) > g.time
+      )
+        continue
+      const to = a.pos.sub(at),
+        dist = to.length()
+      if (
+        dist > 0.4 &&
+        g.shop.ray(
+          at,
+          to.normalize(),
+          dist,
+          undefined,
+          (c) => !g.byHandle.has(c.handle) && !g.shop.colliders.has(c.handle)
+        )
+      )
+        continue
+      this.served.set(a.index, g.time + 0.16)
+      if (team === 'blue' && a.hp < 100 && a !== g.player && this.issued < g.time) {
+        this.supplies++
+        this.issued = g.time + 2
+      }
+      a.hp = Math.min(100, a.hp + 4)
+      if (a === g.player) {
+        this.rounds = this.maxRounds
+        if (!g.reloading && !g.cooldown) this.topUp(g)
+        for (const id of this.activeSlots)
+          if (id !== 'fridge' && this.remaining(g, id) > 0) this.readyAt[id]! -= 0.32
+      }
     }
   }
   // Revivals return the same fighter and collider to the place they fell.

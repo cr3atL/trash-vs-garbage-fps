@@ -15,8 +15,12 @@ const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
 export const HOLD = 5
 import { fitted, gunFor, weapons } from './arsenal.ts'
 import { Gear } from './gear.ts'
+import { Grapple } from './grapple.ts'
+import { Stunt } from './stunt.ts'
+import { BotAim } from './botAim.ts'
+import { recipe, Surplus } from './surplus.ts'
 export { weapons }
-export const weather = ['低重力', '大风预警', '家具空投']
+export const weather = ['低重力', '大风预警', '家具空投', '全港蹦迪', '废铁磁暴', '超级击飞']
 export const names = [
   '我',
   '保安队长',
@@ -83,6 +87,7 @@ export class Fighter {
   role = -1
   losUpdate = 0
   hurtCooldown = 0
+  bounceAt = 0
   cargo?: Part
   unpack = 0
   constructor(w: Workshop, index: number, team: Team, at: Vector3) {
@@ -127,12 +132,19 @@ type Shell = {
   life: number
   owner?: Fighter
   vehicle?: Rig
+  split?: boolean
   team?: Team
 }
 export type Focus = { hit?: RayHit; part?: Part; seat?: Part; guard?: Fighter; distance: number }
 export class Game {
   shop = new Workshop()
   gear = new Gear()
+  grapple = new Grapple()
+  stunt = new Stunt()
+  bots = new BotAim()
+  private lastExit = -10
+  surplus = new Surplus()
+  nextManual = 0
   site: ReturnType<typeof populate>
   front?: Front
   bounds: { x: number; z: number } = WORLD
@@ -364,6 +376,11 @@ export class Game {
   }
   grab(whole = false) {
     if (!this.moving || this.shop.grip) return
+    this.grapple.cancel()
+    if (this.front?.dispatch.isMine(this)) {
+      this.front.dispatch.release(this, true)
+      return
+    }
     if (this.driving) {
       const hook = this.hook
       if (!hook) {
@@ -399,6 +416,7 @@ export class Game {
       this.notice('靠近一点，对准要拿的东西')
       return
     }
+    if (!whole && hit.part.kind === 'parcel' && this.front?.dispatch.pick(this, this.player)) return
     this.shop.grab(hit, whole)
     this.reloading = 0
     this.emit({ type: 'pull', at: hit.at })
@@ -411,7 +429,8 @@ export class Game {
     if (!toss && !combo && this.front && g.rig === this.front.site.bridge.rig) this.front.secureBridge(this)
     if (combo) {
       this.assembled++
-      this.emit({ type: 'join', text: combo[0] + '  +  ' + combo[1] })
+      const built = this.front && recipe(g.selected.rig)
+      this.emit({ type: 'join', text: built ? '拼装成功 · ' + built : combo[0] + '  +  ' + combo[1] })
     } else if (toss) this.emit({ type: 'throw' })
     this.cooldown = Math.max(this.cooldown, 0.16)
   }
@@ -442,6 +461,7 @@ export class Game {
       }
       this.front?.claim(seat.rig)
       if (seat.rig === this.site.red.rig) this.enemyDriver = false
+      this.grapple.cancel()
       this.controlled = seat
       this.reloading = 0
       this.player.body.setEnabled(false)
@@ -503,12 +523,15 @@ export class Game {
     b.setTranslation(at, true)
     b.setLinvel(air ? seat.rig.velocity : ZERO, true)
     this.pitch = -0.16
-    this.player.shield = 0.85
+    this.player.shield = !this.front || this.time - this.lastExit >= 4 ? 0.85 : 0
+    this.lastExit = this.time
     this.cooldown = 0.2
   }
   recover() {
     if (!this.moving || this.rescue > 0) return
     this.rescue = 0.7
+    this.grapple.cancel()
+    if (this.front?.dispatch.isMine(this)) this.front.dispatch.release(this, false)
     if (this.controlled) {
       this.hoist.detach()
       upright(this.controlled.rig, this.yaw)
@@ -588,7 +611,7 @@ export class Game {
         return
       }
       if ((this.front?.vehicle(driving)?.jammedUntil ?? 0) > this.time) return
-      this.cooldown = turret.kind === 'cannon' ? 0.712 : 0.38
+      this.cooldown = turret.kind === 'cannon' ? (driving.find('drum') ? 1.53 : 0.712) : 0.38
       const { at, dir } = this.sightline()
       const hit = this.shop.ray(at, dir, 155, driving.body)
       this.cannon(turret, hit?.at ?? at.addScaledVector(dir, 155), true)
@@ -686,15 +709,19 @@ export class Game {
       const speed = manual ? 52 : 46
       const vel = dir.clone().multiplyScalar(speed)
       vel.y += (Math.min(aim.distanceTo(pos), 86) * this.gravity) / (2 * speed)
-      this.shells.push({
-        kind: 'trash',
-        pos,
-        vel,
-        life: 3,
-        vehicle: p.rig,
-        team: manual ? 'blue' : p.rig.team,
-        owner: manual ? this.player : undefined,
-      })
+      const volley = manual && p.rig.find('drum')
+      for (const turn of volley ? [0, -0.089, 0.089] : [0]) {
+        this.shells.push({
+          kind: 'trash',
+          pos: pos.clone(),
+          vel: vel.clone().applyAxisAngle(UP, turn),
+          life: 3,
+          vehicle: p.rig,
+          team: manual ? 'blue' : p.rig.team,
+          owner: manual ? this.player : undefined,
+          split: !!volley,
+        })
+      }
       this.emit({
         type: 'fire',
         at: pos,
@@ -752,17 +779,30 @@ export class Game {
       const p = hit.part
       const rig = p.rig
       if (this.front) {
-        if (rig.team === team && this.front.vehicle(rig)) return
+        if (team && rig.team === team && (this.front.vehicle(rig) || attacker !== this.player)) return
         this.front.damage(this, rig, damage * (force < 200 ? 0.5 : 1.35), attacker, team)
       }
-      rig.impulse(dir.clone().multiplyScalar(Math.min(force, rig.mass * 19)), hit.at)
+      if (p.kind === 'parcel' && this.front && team) this.front.dispatch.lastTeam = team
+      const boost = this.event === 5 && this.eventLeft > 0 ? 1.9 : 1
+      rig.impulse(dir.clone().multiplyScalar(Math.min(force * boost, rig.mass * 23)), hit.at)
       this.hitObject(p, damage, attacker)
     }
   }
   private hitObject(p: Part, damage: number, attacker?: Fighter) {
     if (!p.health || !this.shop.parts.has(p.id)) return
     if (p.kind === 'guard' && attacker?.team === p.rig.team) return
+    const before = p.health
     p.health = Math.max(0, p.health - damage)
+    // One line on crossing half health. Further hits stay quiet until the device has been repaired.
+    if (
+      this.front &&
+      p.health > 0 &&
+      p.health <= p.serviceLimit * 0.5 &&
+      before > p.serviceLimit * 0.5 &&
+      p.rig.team === 'blue' &&
+      ['spawn', 'fridge', 'sight', 'camera'].includes(p.kind)
+    )
+      this.front.report(this, (recipe(p.rig) ?? p.name) + ' 受损', 'red')
     if (p.kind === 'guard' && attacker === this.player) {
       this.emit({ type: 'hit', at: p.position, value: damage, target: p })
       if (!p.health) {
@@ -776,11 +816,25 @@ export class Game {
     if (p.kind === 'drum') this.explode(at, attacker, 6.7)
     else this.emit({ type: 'spark', at, tint: 0xf6a84a, value: 2 })
   }
+  // Static harbor walls stop blast pressure. A destructible panel takes the hit and shields whoever is behind it.
+  private blastPower(at: Vector3, delta: Vector3, radius: number, ignore?: R.RigidBody) {
+    const distance = delta.length(),
+      power = 1 - distance / radius
+    if (power <= 0 || !this.front || distance < 0.12) return power
+    const dir = delta.clone().normalize()
+    const hit = this.shop.ray(at.clone().addScaledVector(dir, 0.055), dir, distance - 0.09, ignore, (c) => {
+      if (this.byHandle.has(c.handle)) return false
+      const p = this.shop.colliders.get(c.handle)
+      return !p || p.kind === 'wall' || p.kind === 'barricade' || p.kind === 'gate' || p.kind === 'booth'
+    })
+    if (!hit) return power
+    return hit.part ? power * 0.22 : 0
+  }
   explode(at: Vector3, attacker?: Fighter, radius = 5.25, scale = 1, team = attacker?.team, trash = false) {
     this.emit({ type: 'boom', at, value: trash ? 1 : 0 })
     for (const rig of [...this.shop.rigs]) {
       const delta = copy(rig.body.worldCom()).sub(at)
-      const power = 1 - delta.length() / radius
+      const power = this.blastPower(at, delta, radius, rig.body)
       if (power <= 0) continue
       this.front?.damage(this, rig, power * 246 * scale, attacker, team, at)
       const impulse = delta
@@ -792,7 +846,7 @@ export class Game {
     for (const a of this.actors) {
       if (!a.alive || (a === this.player && this.driving)) continue
       const delta = a.pos.sub(at)
-      const power = 1 - delta.length() / radius
+      const power = this.blastPower(at, delta, radius, a.body)
       if (power <= 0) continue
       if (team === a.team && attacker !== a) continue
       this.hurt(
@@ -808,12 +862,14 @@ export class Game {
     }
     for (const p of [...this.shop.parts.values()]) {
       if (!p.health || !this.shop.parts.has(p.id)) continue
-      const power = 1 - p.position.distanceTo(at) / radius
+      const power = this.blastPower(at, p.position.sub(at), radius, p.rig.body)
       if (power > 0) this.hitObject(p, power * 158 * scale, attacker)
     }
   }
   private hurt(a: Fighter, damage: number, knock: Vector3, attacker?: Fighter, source?: Vector3) {
     if (!a.alive || a.shield > 0) return
+    if (this.event === 5 && this.eventLeft > 0)
+      knock.multiplyScalar(2.5).addScaledVector(UP, 4.1).clampLength(0, 31)
     a.body.applyImpulse(knock.clone().multiplyScalar(a.body.mass()), true)
     a.knock = 0.2
     a.flash = 0.12
@@ -831,6 +887,7 @@ export class Game {
       }
     }
     if (!a.hp) {
+      if (this.front?.dispatch.carrier === a) this.front.dispatch.release(this, false)
       this.front?.killed(this, a)
       a.respawn = this.front
         ? a === this.player
@@ -892,7 +949,11 @@ export class Game {
       vel.x += (wish.x - vel.x) * rate
       vel.z += (wish.z - vel.z) * rate
     }
-    if (ground && jump && vel.y < 1.5) {
+    if (ground && this.event === 3 && this.eventLeft > 0 && a.bounceAt <= this.time && vel.y < 0.6) {
+      a.bounceAt = this.time + 0.82
+      vel.y = 8.4 + (a.index % 4) * 0.7
+      if (a === this.player) this.emit({ type: 'jump' })
+    } else if (ground && jump && vel.y < 1.5) {
       vel.y = 7.35
       if (a === this.player) this.emit({ type: 'jump' })
     }
@@ -934,7 +995,8 @@ export class Game {
         const dir = b.pos.sub(origin),
           distance = dir.length()
         const intel = this.gear.spotted.has(b) && a.team === 'blue'
-        const rank = distance + (b === this.player ? 1.8 : 0) - (intel ? 10 : 0)
+        const carrier = this.front?.dispatch.carrier === b
+        const rank = distance + (b === this.player ? 1.8 : 0) - (intel ? 10 : 0) - (carrier ? 6 : 0)
         if (rank >= score || this.gear.obscured(origin, b.pos)) continue
         const line = this.shop.ray(origin, dir.normalize(), distance + 0.04, a.body)
         if (line?.handle === b.collider.handle) {
@@ -956,39 +1018,48 @@ export class Game {
             score = distance + 5
           }
         }
+      if (this.front) {
+        const device = this.bots.findDevice(this, a, score)
+        if (device) {
+          a.mountedTarget = device
+          a.target = undefined
+        }
+        this.bots.observe(this, a)
+      }
       a.losUpdate = 0.21 + 0.025 * id
     }
     a.losUpdate -= STEP
     const wish = goal.sub(p).setY(0)
     const dist = wish.length()
-    wish
-      .normalize()
-      .multiplyScalar(
-        clamp(
-          dist * (this.front ? 1.7 : 0.85),
-          0,
-          (this.front ? (a.role === 0 ? 5.86 : 5.4) : 3.2) + id * 0.22
-        )
-      )
+    const pace = this.front ? (a.role === 0 ? 5.86 : 5.4) : 3.2
+    const speed = this.front?.dispatch.running(a) ? 8.45 : pace
+    wish.normalize().multiplyScalar(clamp(dist * (this.front ? 1.7 : 0.85), 0, speed + id * 0.22))
     const target = a.target
+    if (a.mountedTarget && !this.shop.parts.has(a.mountedTarget.id)) a.mountedTarget = undefined
     const targetPos =
       target?.alive && (target !== this.player || !this.driving) ? target.pos : a.mountedTarget?.position
     if (targetPos) {
       const dir = targetPos.clone().sub(p)
       if (this.front && dist > 2) wish.multiplyScalar(0.8)
-      a.yaw = heading(dir)
+      const turn = wrap(heading(dir) - a.yaw)
+      a.yaw = this.front ? wrap(a.yaw + clamp(turn, -STEP * 4.8, STEP * 4.8)) : heading(dir)
       const strafe = Math.sin(this.time * 1.4 + a.index) * 1.4
       wish.addScaledVector(v(1, 0, 0).applyAxisAngle(UP, a.yaw), strafe)
       if (dir.length() < 3.3) wish.addScaledVector(dir.setY(0).normalize(), -3.3)
-      if (a.shootCooldown <= 0 && a.knock <= 0 && !this.gear.obscured(a.eye, targetPos)) {
+      const ready =
+        (!this.front || Math.abs(turn) < 0.21) &&
+        a.shootCooldown <= 0 &&
+        a.knock <= 0 &&
+        !this.gear.obscured(a.eye, targetPos)
+      const shotAt = ready && (this.front ? this.bots.aim(this, a, targetPos) : targetPos)
+      if (shotAt) {
         const origin = a.eye
         const t = this.time * 14.71 + a.index * 31
-        const spread =
-          dir.length() * (this.front ? (target && this.gear.spotted.has(target) ? 0.018 : 0.029) : 0.043)
-        const shot = targetPos
-          .add(v(Math.sin(t) * spread, 0.12 + Math.cos(t * 2.1) * spread, Math.cos(t) * spread))
-          .sub(origin)
-          .normalize()
+        if (!this.front) {
+          const spread = dir.length() * 0.043
+          shotAt.add(v(Math.sin(t) * spread, 0.12 + Math.cos(t * 2.1) * spread, Math.cos(t) * spread))
+        }
+        const shot = shotAt.sub(origin).normalize()
         const hit = this.shop.ray(origin, shot, this.front ? (sniper ? 73 : 53) : 34, a.body)
         this.emit({
           type: 'fire',
@@ -997,14 +1068,18 @@ export class Game {
           tint: TINT[a.team],
           value: 0,
         })
-        const damage = target === this.player ? (this.front ? 9 : 6) : this.front ? 21 : 15
+        const device = a.mountedTarget && this.bots.isDevice(a, a.mountedTarget)
+        const damage = target === this.player ? (this.front ? 9 : 6) : device ? 14 : this.front ? 21 : 15
         if (hit) this.strike(hit, shot, sniper ? damage * 2 : damage, 42, a)
         a.shootCooldown = this.front
           ? 0.33 + id * 0.035 + Math.abs(Math.cos(t)) * 0.42
           : 0.76 + id * 0.08 + Math.abs(Math.cos(t)) * 0.66
         if (sniper) a.shootCooldown *= 2
       }
-    } else if (dist > 0.3) a.yaw = heading(wish)
+    } else if (dist > 0.3)
+      a.yaw = this.front
+        ? wrap(a.yaw + clamp(wrap(heading(wish) - a.yaw), -STEP * 5, STEP * 5))
+        : heading(wish)
     a.mood -= STEP
     let hop = false
     if (a.mood <= 0) {
@@ -1061,6 +1136,7 @@ export class Game {
     }
   }
   private updateTurrets() {
+    for (const p of this.turrets.keys()) if (!this.shop.parts.has(p.id)) this.turrets.delete(p)
     for (const p of this.shop.parts.values()) {
       const guard = p.kind === 'guard' && p.rig.parts.length > 1
       const drone = (p.kind === 'turret' || p.kind === 'cannon') && p.rig.find('sight')
@@ -1086,10 +1162,10 @@ export class Game {
           best = dist
         }
       }
-      if (target) {
-        p.bearing = heading(target.pos.sub(p.position))
-        this.cannon(p, target.pos, false)
-      } else this.turrets.set(p, this.time + 0.24)
+      const aim = this.front ? this.bots.track(this, p, target, target?.pos) : target?.pos
+      if (target) p.bearing = heading(target.pos.sub(p.position))
+      if (aim) this.cannon(p, aim, false)
+      else this.turrets.set(p, this.time + 0.24)
     }
   }
   private crew(a: Fighter, p: Part) {
@@ -1140,7 +1216,14 @@ export class Game {
           })
           this.emit({ type: 'throw', at })
         } else if (s.kind === 'trash') {
-          this.explode(at, s.owner, s.owner ? 4.8 : 3.75, s.owner ? 1.04 : 0.41, s.team, true)
+          this.explode(
+            at,
+            s.owner,
+            s.split ? 3.65 : s.owner ? 4.8 : 3.75,
+            s.split ? 0.65 : s.owner ? 1.04 : 0.41,
+            s.team,
+            true
+          )
         } else if (s.kind === 'rocket') {
           this.explode(at, s.owner, 5, 1.5)
           if (hit?.part?.kind === 'deck') this.hitObject(hit.part, 185, s.owner)
@@ -1155,11 +1238,17 @@ export class Game {
     for (const { h1, h2 } of this.shop.step()) {
       const a = this.byHandle.get(h1) ?? this.byHandle.get(h2)
       const p = this.shop.colliders.get(h1) ?? this.shop.colliders.get(h2)
-      if (!a || !p || !a.alive || a.hurtCooldown > 0 || this.impact.has(p.rig)) continue
+      if (!a || !p || p.kind === 'parcel' || !a.alive || a.hurtCooldown > 0 || this.impact.has(p.rig))
+        continue
       const rig = p.rig
       const vel = rig.velocity,
         speed = vel.length()
-      if (speed < 5.8 || !this.shop.rigs.has(rig)) continue
+      if (
+        speed < 5.8 ||
+        !this.shop.rigs.has(rig) ||
+        (a === this.player && this.grapple.immune(rig, this.time))
+      )
+        continue
       if (this.front && this.front.vehicle(rig) && rig.team === a.team) continue
       const strike = clamp(speed * Math.sqrt(rig.mass) * 1.8, 12, 100)
       this.hurt(
@@ -1221,7 +1310,16 @@ export class Game {
     }
   }
 
-  disrupt(which = (this.event + 1) % weather.length) {
+  manualEvent() {
+    if (!this.moving) return
+    if (this.front && this.time < this.nextManual) {
+      this.notice('异变冷却 · ' + Math.ceil(this.nextManual - this.time) + ' 秒')
+      return
+    }
+    this.disrupt()
+    if (this.front) this.nextManual = this.time + 42
+  }
+  disrupt(which = (this.event + 1) % (this.front ? weather.length : 3)) {
     if (!this.moving) return
     this.event = which
     this.eventLeft = which === 2 ? 4 : 8
@@ -1240,7 +1338,7 @@ export class Game {
         p.body.setAngvel(v(1, i * 0.55, 0.4), true)
         this.broken.set(p.root, this.time + 24)
       }
-    } else {
+    } else if (which === 0 || which === 1 || which === 4) {
       for (const rig of this.shop.rigs) {
         if (rig.mass < 60 && rig !== this.shop.grip?.rig && !rig.find('tag'))
           rig.impulse(v(0, (which === 0 ? 6.1 : 2.8) * rig.mass, 0))
@@ -1257,7 +1355,7 @@ export class Game {
     if (this.inMatch) {
       this.matchTime += STEP
       if (this.matchTime > this.nextEvent) {
-        const pool = weather.map((_, i) => i).filter((i) => i !== this.event)
+        const pool = weather.map((_, i) => i).filter((i) => i !== this.event && (this.front || i < 3))
         this.disrupt(pool[Math.floor(Math.random() * pool.length)])
       }
     }
@@ -1307,6 +1405,7 @@ export class Game {
         a.yaw = this.yaw
       }
     }
+    this.grapple.tick(this)
     c.jump = false
     for (const f of this.actors) {
       if (f.cargo) {
@@ -1344,6 +1443,8 @@ export class Game {
     if (this.front) this.front.drive(this)
     else this.updateCar()
     this.updateTurrets()
+    this.stunt.tick(this)
+    this.surplus.tick(this)
     this.updateShells()
     for (const rig of this.shop.rigs) {
       const pos = rig.position
@@ -1370,6 +1471,37 @@ export class Game {
         !(this.redDriving && this.site.red.rig === rig)
       )
         drivePhysics(rig, rig.active ? 1 : 0, 0, false, false)
+      if (
+        this.front &&
+        this.event === 4 &&
+        this.eventLeft > 0 &&
+        rig.mass < 60 &&
+        !rig.anchored &&
+        !rig.seat &&
+        !rig.find('tag') &&
+        rig !== this.grapple.line?.rig
+      ) {
+        let best = 35 ** 2,
+          pull: Vector3 | undefined
+        for (const s of this.front.sectors) {
+          const d = s.point.sub(pos),
+            q = d.lengthSq()
+          if (q < best) {
+            best = q
+            pull = d
+          }
+        }
+        if (pull) {
+          const wind = pull.normalize().multiplyScalar(11)
+          wind.y += 1.6
+          rig.impulse(
+            wind
+              .sub(rig.velocity)
+              .clampLength(0, 14)
+              .multiplyScalar(STEP * rig.mass * 3.4)
+          )
+        }
+      }
       if (this.event === 1 && this.eventLeft > 0 && rig.mass < 65) {
         rig.impulse(v((8 + Math.sin(this.time * 3) * 3) * STEP * rig.mass, 0, 0))
       }

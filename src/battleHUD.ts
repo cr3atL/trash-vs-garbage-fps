@@ -86,6 +86,32 @@ export class BattleHUD {
         .join('')
     )
   }
+  private special(g: Game, input: Input) {
+    const bag = g.front!.dispatch,
+      active = !!bag.mode
+    const mine = bag.isMine(g)
+    const tag = el('dispatch')
+    show('dispatch', active && g.player.alive)
+    if (active) {
+      const left = bag.remaining(g)
+      tag.classList.toggle('urgent', left <= 6)
+      tag.classList.toggle('mine', mine)
+      content(tag.querySelector('b')!, bag.contract!.name)
+      content(
+        tag.querySelector('span')!,
+        bag.callout(g) + (mine ? (input.touch ? ' · 传包' : ' · E 传包') : '')
+      )
+      content(tag.querySelector('time')!, left + 's')
+      if (mine && !el('task').classList.contains('capturing')) show('task', false)
+    }
+    const available = g.moving && !g.driving && !g.shop.grip && !input.control.aim
+    show('marketBtn', available)
+    if (available) {
+      const cd = g.surplus.remaining(g)
+      el('marketBtn').classList.toggle('restock', cd > 0)
+      content(el('marketBtn').querySelector('span')!, cd ? cd + 's' : '拼单')
+    }
+  }
   private targets(g: Game, view: View, input: Input) {
     const f = g.front!
     const w = innerWidth,
@@ -98,6 +124,53 @@ export class BattleHUD {
     const used: number[] = []
     const notice = el('notice')
     const box = notice.style.opacity === '1' ? notice.getBoundingClientRect() : undefined
+    const bag = f.dispatch
+    const pin = el('parcelPin')
+    const delivery = bag.mode === 'express' && bag.isMine(g)
+    pin.hidden =
+      !bag.mode || !g.player.alive || (!delivery && bag.isMine(g)) || !!g.shop.grip || input.control.aim
+    if (!pin.hidden) {
+      const target = delivery ? f.sectors[4].point : bag.position.clone()
+      const distance = pos.distanceTo(target)
+      const p = view.project(target.add(v(0, delivery ? 5.4 : bag.carrier ? 2.85 : 1.77)))
+      const edge = p.behind || Math.abs(p.x) > 0.91
+      let x = edge ? (p.left ? 25 : w - 25) : clamp((p.x + 1) * 0.5 * w, 29, w - 29)
+      let y = edge
+        ? h * 0.56
+        : clamp((1 - p.y) * h * 0.5 - (small ? 13 : 19), Math.min(h * 0.38, small ? 107 : 169), h * 0.72)
+      const collision = projections.find((u) => u.s.id === f.order && (!delivery || u.s.id !== 4))
+      if (
+        !edge &&
+        collision &&
+        !collision.p.behind &&
+        Math.abs((collision.p.x + 1) * 0.5 * w - x) < (small ? 45 : 62)
+      )
+        x = clamp(x + (x > w * 0.5 ? -1 : 1) * (small ? 49 : 67), 27, w - 27)
+      if (Math.abs(x - w * 0.5) < 58 && Math.abs(y - h * 0.5) < 58) y = h * 0.5 - (small ? 42 : 64)
+      if (Math.abs(x - w * 0.5) < 48 && Math.abs(y - h * 0.5) < 110 && !el('incoming').hidden) x += 57
+      if (box && x > box.left - 23 && x < box.right + 23 && y > box.top - 25 && y < box.bottom + 25)
+        y = box.bottom + (small ? 24 : 33)
+      if (
+        small &&
+        h <= 430 &&
+        w > h &&
+        y < 134 &&
+        Math.abs(x - w * 0.5) < 128 &&
+        el('task').classList.contains('capturing')
+      ) {
+        y = Math.max(135, y)
+        if (Math.abs(x - w * 0.5) < 63) x = w * 0.5 + (p.left ? -66 : 66)
+      }
+      pin.hidden = distance < 2.15 || (Math.abs(x - w * 0.5) < 34 && Math.abs(y - h * 0.5) < 36)
+      if (!pin.hidden) {
+        pin.dataset.side = edge ? (p.left ? 'l' : 'r') : ''
+        pin.style.transform =
+          'translate(-50%,-50%) translate(' + Math.round(x) + 'px,' + Math.round(y) + 'px)'
+        content(pin.querySelector('b')!, delivery ? 'E' : '袋')
+        content(pin.querySelector('span')!, Math.round(distance) + ' m')
+        used.push(x)
+      }
+    }
     for (const { s, p } of projections) {
       const marker = (this.markers[s.id] ??= element(
         el('waypoints'),
@@ -109,6 +182,7 @@ export class BattleHUD {
       marker.hidden =
         !g.player.alive ||
         s === f.inside ||
+        (delivery && s.id === 4) ||
         !!g.shop.grip ||
         p.dist < 5 ||
         (!selected && (edge || used.length >= 3 || p.dist > 118 || input.control.aim))
@@ -118,6 +192,13 @@ export class BattleHUD {
       if (!selected && used.some((t) => Math.abs(t - x) < (small ? 50 : 77))) {
         marker.hidden = true
         continue
+      }
+      if (input.touch && small && x < 102 && y < 142) {
+        if (!selected) {
+          marker.hidden = true
+          continue
+        }
+        y = 156
       }
       if (Math.abs(x - w / 2) < 121 && Math.abs(y - h / 2) < 60) y = h / 2 - (small ? 39 : 69)
       if (box && x > box.left - 25 && x < box.right + 25 && y > box.top - 29 && y < box.bottom + 29) {
@@ -226,6 +307,7 @@ export class BattleHUD {
                 : ''
       content(e.firstElementChild as HTMLElement, label)
     }
+    for (let i = f.machines.length; i < this.hulls.length; i++) this.hulls[i].hidden = true
     if (g.time >= this.nextMap) {
       drawRadar(this.tactical, g, false, this.seen)
       this.nextMap = g.time + 0.064
@@ -256,6 +338,11 @@ export class BattleHUD {
           '</span>'
         )
       })
+      const left = Math.max(0, Math.ceil(g.grapple.readyAt - g.time))
+      const label = g.grapple.line ? '断开' : left ? left + 's' : '飞索'
+      parts.push(
+        '<span class="' + (left && !g.grapple.line ? 'charging' : '') + '"><kbd>V</kbd>' + label + '</span>'
+      )
       if (!input.touch)
         cacheHTML(
           el('kitBar'),
@@ -266,9 +353,17 @@ export class BattleHUD {
     const f = g.front!
     const machine = f.vehicle(g.driving ?? focus.seat?.rig)
     const jam = machine && machine.jammedUntil > g.time
+    const service = onFoot && gear.active.role === 1 ? gear.servicePart(g.eyeRay(12)?.part) : undefined
     let warning = ''
     if (jam) warning = '载具断电 ' + Math.ceil(machine!.jammedUntil - g.time) + 's'
     else if (machine?.disabled) warning = '维修中 ' + Math.ceil(machine.disabled) + 's'
+    else if (service && (!machine || machine.hp === machine.max))
+      warning =
+        service.name +
+        ' ' +
+        Math.ceil((service.health / service.serviceLimit) * 100) +
+        '%' +
+        (gear.remaining(g, 'tape') ? '' : input.touch ? ' · 可修' : ' · 3 抢修')
     else if (onFoot && gear.rushing > g.time) warning = '咖啡劲头 ' + Math.ceil(gear.rushing - g.time) + 's'
     else if (
       onFoot &&
@@ -284,6 +379,7 @@ export class BattleHUD {
   }
   update(g: Game, view: View, input: Input, focus: Focus) {
     this.scores(g)
+    this.special(g, input)
     this.targets(g, view, input)
     this.equipment(g, input, focus)
   }

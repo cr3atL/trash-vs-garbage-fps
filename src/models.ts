@@ -386,6 +386,34 @@ function parts(g: Obj, kind: Kind, tint: number, team?: Team, combat = false) {
       label(g, '弹', 1.27, 1.27, 0, 0.186, 0, '#f7d66b', '#a83727').rotation.x = -Math.PI / 2
       break
     }
+    case 'parcel': {
+      // Sealed yellow refuse sack with an oversized pair of delivery labels.
+      sphere(g, 1.12, 0.98, 1.11, 0xffbf00, 0, -0.025, 0, 13)
+      for (let i = 0; i < 9; i++) {
+        const pleat = group(g)
+        pleat.rotation.y = (i * 2 * Math.PI) / 9
+        sphere(pleat, 0.31, 0.69, 0.27, i % 2 ? 0xffcf14 : 0xffb409, 0, 0.032, 0.408, 8).rotation.x = -0.23
+      }
+      cyl(g, 0.116, 0.36, 0.31, 0xffda23, 0, 0.351, 0, 9)
+      cyl(g, 0.168, 0.15, 0.081, 0xc43822, 0, 0.49, 0, 10)
+      for (const s of [-1, 1]) {
+        const face = group(g)
+        face.rotation.y = s < 0 ? Math.PI : 0
+        sphere(face, 0.24, 0.35, 0.13, 0xffd424, 0.096, 0.621, 0.024, 6).rotation.z = -0.72
+        for (const side of [-1, 1]) {
+          sphere(face, 0.21, 0.234, 0.097, ivory, side * 0.135, 0.121, 0.527, 9)
+          sphere(face, 0.094, 0.132, 0.05, black, side * 0.129, 0.111, 0.582, 8)
+          box(face, 0.217, 0.044, 0.054, black, side * 0.145, 0.232, 0.543).rotation.z = side * 0.35
+        }
+        const tag = group(face, 0, -0.113, 0.566)
+        tag.rotation.z = 0.12
+        box(tag, 0.63, 0.262, 0.022, ivory)
+        label(tag, '到 付', 0.578, 0.222, 0, 0, 0.016, '#fff', '#d63d20')
+        for (let i = 0; i < 13; i++)
+          box(tag, 0.007 + (i % 3) * 0.005, 0.078, 0.014, black, (i - 6) * 0.033, -0.163, 0.014)
+      }
+      break
+    }
     case 'mine': {
       cyl(g, 0.355, 0.329, 0.424, ivory, 0, -0.025)
       cyl(g, 0.373, 0.369, 0.058, black, 0, 0.185)
