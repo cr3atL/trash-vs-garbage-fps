@@ -1,0 +1,286 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#181914" />
+    <link rel="icon" href="data:," />
+    <title>垃圾 VS 垃圾 · 退货港</title>
+    <script type="module" crossorigin src="./assets/index-Cw7UscFR.js"></script>
+    <link rel="modulepreload" crossorigin href="./assets/physics-DrYUpuhp.js">
+    <link rel="modulepreload" crossorigin href="./assets/three-DyRF9H7Q.js">
+    <link rel="stylesheet" crossorigin href="./assets/index-D6t785pS.css">
+  </head>
+  <body data-mode="loading">
+    <main id="game">
+      <canvas id="play" tabindex="-1" aria-label="垃圾对战 · 第一人称物理战场"></canvas>
+      <div id="load" role="status">
+        <strong>垃圾 <em>VS</em> 垃圾</strong>
+        <div class="loader"></div>
+        <p id="loadMessage">正在卸下 800 吨无人签收的垃圾…</p>
+        <button id="retry" hidden>重新加载</button>
+      </div>
+      <section id="lobby" hidden aria-label="战场入口">
+        <div class="paper"></div>
+        <div id="intro">
+          <div class="sticker"><i data-icon="flag"></i> 退货港　·　16 对 16</div>
+          <h1 aria-label="垃圾 VS 垃圾">
+            <span data-label="垃圾">垃圾</span> <em>VS</em> <span data-label="垃圾">垃圾</span>
+          </h1>
+          <div class="sub" lang="en">TRASH <b>VS</b> GARBAGE</div>
+          <div class="choices">
+            <button id="deploy" class="action primary">
+              <i data-icon="crosshair"></i>进入战场<i data-icon="next"></i>
+            </button>
+            <div class="otherModes">
+              <button id="start" class="action"><i data-icon="tools"></i>自由试验</button>
+              <button id="fight" class="action"><i data-icon="cone"></i>抢车位</button>
+            </div>
+          </div>
+        </div>
+        <button id="creditsBtn" class="byline"><i data-icon="book"></i>素材与许可</button>
+      </section>
+      <nav id="tools" hidden aria-label="游戏选项">
+        <button id="guideBtn" title="操作说明 (H)" aria-label="操作说明">
+          <i data-icon="gamepad"></i><span>操作</span>
+        </button>
+        <button id="sound" title="声音 (M)" aria-label="关闭声音"><i data-icon="volume"></i></button>
+        <button id="full" title="全屏" aria-label="全屏"><i data-icon="full"></i></button>
+        <button id="pause" title="暂停 (Esc)" aria-label="暂停"><i data-icon="pause"></i></button>
+      </nav>
+      <section id="hud" hidden aria-label="战况">
+        <div id="vignette"></div>
+        <div id="ouch"></div>
+        <div id="objective">
+          <span class="flag"><i data-icon="flag"></i></span>
+          <b id="mission">自由试验</b><span id="clock"></span>
+          <div id="progress"><i></i></div>
+        </div>
+        <div id="battleUI" hidden>
+          <div id="tickets">
+            <div class="reserve blueTeam">
+              <b id="blueScore"></b><i><u></u></i>
+            </div>
+            <time id="timer"></time>
+            <div class="reserve redTeam">
+              <b id="redScore"></b><i><u></u></i>
+            </div>
+          </div>
+          <div id="sectors"></div>
+          <div id="task"><span></span><i></i></div>
+          <div id="reports"></div>
+          <div id="waypoints"></div>
+          <button id="locate" title="战术地图 (Tab)" aria-label="打开战术地图">
+            <canvas id="localMap" width="340" height="340"></canvas>
+            <span class="desktop">TAB</span>
+          </button>
+
+          <div id="scope" hidden></div>
+          <div id="kitBar" class="desktop"></div>
+        </div>
+        <div id="conditions">
+          <div id="event" hidden></div>
+          <div id="warning" hidden></div>
+        </div>
+        <div id="radar">
+          <div id="dial"><div id="dots"></div></div>
+          <i class="radar-arrow"></i>
+        </div>
+        <div id="marker"><b>P</b><span></span></div>
+        <div id="actors"></div>
+        <div id="cross">
+          <i></i><i></i><i></i><i></i><b></b>
+          <div id="hit"></div>
+        </div>
+        <div id="incoming" aria-hidden="true" hidden></div>
+        <div id="floatText"></div>
+        <div id="notice" role="status"></div>
+        <div id="prompt" hidden>
+          <strong id="thing"></strong>
+          <div id="verb"></div>
+        </div>
+        <div id="tooltip" hidden></div>
+        <div id="vitals" class="meter">
+          <div id="hp"><i data-icon="heart"></i><b>100</b></div>
+          <div class="bar"><i></i></div>
+        </div>
+        <div id="ammo" class="meter">
+          <b id="count"></b><span id="total"></span>
+          <div id="weapon"></div>
+        </div>
+        <div id="keys"></div>
+        <div id="down" hidden></div>
+      </section>
+      <div id="touch" hidden>
+        <div id="pad"><span id="thumb"></span></div>
+        <button id="use">上车</button>
+        <button id="switch" aria-label="切换武器"><i data-icon="swap"></i></button>
+        <button id="jump">跳跃</button>
+        <button id="grab">抓取</button>
+        <button id="fire">开火</button>
+        <button id="turn">旋转</button>
+        <button id="far" aria-label="推远"><i data-icon="plus"></i></button>
+        <button id="near" aria-label="拉近"><i data-icon="minus"></i></button>
+        <button id="extra">异变</button>
+        <button id="split">拆出</button>
+        <div id="toolsTouch" hidden>
+          <button id="primaryTool" aria-label="使用兵种装备"></button>
+          <button id="secondTool" aria-label="使用自选工具"></button>
+          <button id="toss" aria-label="投掷"></button>
+          <button id="aim" aria-label="瞄准"><i data-icon="crosshair"></i></button>
+        </div>
+      </div>
+      <div id="tactics" class="overlay" hidden>
+        <section class="mapSheet" role="dialog" aria-modal="true" aria-labelledby="mapLabel">
+          <header class="panelHead">
+            <h2 id="mapLabel">退货港</h2>
+            <div class="tabs"><button id="mapTab">战术地图</button><button id="kitTab">兵种配装</button></div>
+            <button id="exitMap" aria-label="关闭部署"><i data-icon="close"></i></button>
+          </header>
+          <div class="mapBody">
+            <div id="chart">
+              <canvas id="fieldMap" width="900" height="900" aria-label="退货港俯视图，北方朝上"></canvas>
+              <div id="pins"></div>
+            </div>
+            <div id="armory" hidden>
+              <div id="bench">
+                <canvas id="model" aria-label="装备三维预览"></canvas>
+                <div id="benchName"></div>
+              </div>
+              <div id="gearOptions"></div>
+              <div id="gearReadout"></div>
+              <button id="fitMod" aria-pressed="false" hidden>
+                <span class="modName"></span><span class="modEffect"></span><span class="modAction"></span>
+              </button>
+            </div>
+            <div class="orders">
+              <div id="crewList"></div>
+              <div id="crewTrait"></div>
+              <div id="loadSlots" hidden></div>
+              <div id="fieldOrders">
+                <p>一船垃圾，两岸拒收。占住三座签收台，耗尽对方兵力。</p>
+                <div class="orderGroup">
+                  <h3>小队目标</h3>
+                  <div id="selectedOrder" aria-live="polite"></div>
+                  <button id="autoOrder">自动指挥</button>
+                </div>
+                <div class="spawnGroup">
+                  <h3>下次部署</h3>
+                  <div id="spawnList"></div>
+                </div>
+              </div>
+              <button id="mapResume" class="action primary"></button>
+            </div>
+          </div>
+        </section>
+      </div>
+      <div id="paused" class="overlay" hidden>
+        <section class="sheet" role="dialog" aria-modal="true" aria-labelledby="pauseLabel">
+          <h2 id="pauseLabel">暂停营业</h2>
+          <div id="stats"></div>
+          <button class="action primary" id="continue"><i data-icon="play"></i>继续试验</button>
+          <button class="action" id="toggleMatch">开启抢车位</button>
+          <div class="twin"><button id="helpPause">操作说明</button><button id="rescue">脱困</button></div>
+          <div class="twin"><button id="reset">重置场地</button><button id="home">返回首页</button></div>
+          <label>视角灵敏度 <input type="range" min="35" max="205" value="100" id="sensitivity" /></label>
+          <label>省电画质 <input type="checkbox" id="low" /></label>
+        </section>
+      </div>
+      <div id="result" class="overlay" hidden>
+        <section class="sheet" role="dialog" aria-modal="true" aria-labelledby="resultLabel">
+          <h2 id="resultLabel"></h2>
+          <div id="bill"></div>
+          <button class="action primary" id="again">再抢一次</button>
+          <button class="action" id="keep">留在场内拆装</button>
+          <button id="homeResult">返回首页</button>
+        </section>
+      </div>
+      <div id="manual" class="overlay" hidden>
+        <section class="sheet large" role="dialog" aria-modal="true" aria-labelledby="manualTitle">
+          <button class="close" data-close aria-label="关闭"><i data-icon="close"></i></button>
+          <h2 id="manualTitle">操作说明</h2>
+          <div class="scroll">
+            <h3>退货港 · 征服</h3>
+            <p>
+              蓝方从南岸出发。站进据点圆圈，人数占优即可夺取签收台。控制至少三处就能持续消耗对方兵力。阵亡和载具瘫痪也会损失兵力。先耗尽的一方输，10
+              分钟后比剩余兵力。
+            </p>
+            <p>
+              点小地图或按 Tab
+              指挥小队、选择部署点。侦察兵放下的打卡机也能选。签收台可以搬，西桥可以拆，公厕边的复活机也可以扛走。
+            </p>
+            <p>在「兵种配装」选主武器，点「装上」试用改件。部署出发或返回战场时保存配装。</p>
+            <p>路过战斗留下的空桶可回收主武器弹药。基地、安全据点和爱心冰箱也能补给。副武器备弹不限。</p>
+            <div class="helpGrid">
+              <div class="desktop">
+                <h3>步行与射击</h3>
+                <dl>
+                  <dt>W A S D</dt>
+                  <dd>移动，Shift 加速</dd>
+                  <dt>空格</dt>
+                  <dd>跳跃</dd>
+                  <dt>左键 / 右键</dt>
+                  <dd>开火 / 瞄准</dd>
+                  <dt>Q 或 1 / 2</dt>
+                  <dd>主副武器，R 换弹</dd>
+                  <dt>L 配装</dt>
+                  <dd>基地、己方安全据点或重生时换装</dd>
+                  <dt>3 / 4 / C</dt>
+                  <dd>专属装备 / 工具 / 投掷物</dd>
+                  <dt>F</dt>
+                  <dd>上下车，车内左键开炮</dd>
+                  <dt>空格 / R / V</dt>
+                  <dd>刹车 / 扶正 / 换视角</dd>
+                  <dt>浴缸飞行</dt>
+                  <dd>空格上升，Shift 下降</dd>
+                  <dt>磁吊</dt>
+                  <dd>E 吊起或放下，左键扔出</dd>
+                </dl>
+              </div>
+              <div class="desktop">
+                <h3>拆装与投掷</h3>
+                <dl>
+                  <dt>按住 E</dt>
+                  <dd>抓取，拽动拆件</dd>
+                  <dt>Alt + E</dt>
+                  <dd>整件搬走，按 R 拆出所抓部件</dd>
+                  <dt>滚轮 / 右键拖动</dt>
+                  <dd>调距离 / 旋转</dd>
+                  <dt>绿框时松 E</dt>
+                  <dd>装上，按 F 单独放下</dd>
+                  <dt>手持时左键</dt>
+                  <dd>扔出去</dd>
+                  <dt>G / T</dt>
+                  <dd>开关动力 / 触发异变</dd>
+                </dl>
+              </div>
+              <div class="mobile">
+                <h3>拖动看方向，左摇杆移动</h3>
+                <p>
+                  对准零件点「抓取」，移开视线把它拽下来。按住「旋转」拖动，＋ 和 −
+                  调整远近。看到绿框后点「装上」。整件搬起时可点「拆出」单独拿走抓住的部件。
+                </p>
+                <p>
+                  「开火」可长按，拿着东西时能扔。靠近车点「上车」，左摇杆驾驶。点弹药数换弹。飞天浴缸松开升降键即可悬停，靠近物件点「吊起」再投掷。
+                </p>
+              </div>
+            </div>
+            <h3>抢车位</h3>
+            <p>让挂蓝牌的车在 P 区停稳 5 秒。车牌可以换，车位也能搬。两队都在车位里时，先把对手挤走。</p>
+            <p class="desktop foot">B 在试验场切换抢车位　H 查看操作　M 静音　Esc 暂停　退格键脱困</p>
+          </div>
+        </section>
+      </div>
+      <div id="credits" class="overlay" hidden>
+        <section class="sheet large" role="dialog" aria-modal="true" aria-labelledby="creditTitle">
+          <button class="close" data-close aria-label="关闭"><i data-icon="close"></i></button>
+          <h2 id="creditTitle">素材与许可</h2>
+          <div class="scroll" id="licenses"></div>
+        </section>
+      </div>
+    </main>
+  </body>
+</html>
