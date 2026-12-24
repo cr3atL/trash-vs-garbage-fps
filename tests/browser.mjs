@@ -1,0 +1,467 @@
+import assert from 'node:assert/strict'
+import { readFile, mkdir } from 'node:fs/promises'
+import { createServer } from 'node:http'
+import { once } from 'node:events'
+import { unzipSync } from 'fflate'
+import { chromium } from 'playwright-core'
+
+const root = new URL('../', import.meta.url)
+const out = new URL('test-results/', root)
+await mkdir(out, { recursive: true })
+const offline = new URL('delivery/trash-vs-garbage.html', root)
+const files = unzipSync(await readFile(new URL('delivery/trash-vs-garbage-toy.zip', root)))
+const contentTypes = {
+  html: 'text/html; charset=utf-8',
+  css: 'text/css',
+  js: 'text/javascript',
+  webp: 'image/webp',
+  woff2: 'font/woff2',
+}
+const mount = '/trial/embed/game/'
+const errors = []
+const server = createServer((req, res) => {
+  if (req.url === '/frame') {
+    res.setHeader('Content-Type', 'text/html')
+    res.end(
+      '<!doctype html><link rel="icon" href="data:,"><body style="margin:0"><iframe style="display:block;border:0;width:100%;height:100vh" sandbox="allow-scripts allow-same-origin" src="' +
+        mount +
+        'index.html"></iframe>'
+    )
+    return
+  }
+  const path = req.url.startsWith(mount) ? req.url.slice(mount.length) : ''
+  if (!Object.hasOwn(files, path)) {
+    res.writeHead(404)
+    res.end()
+    errors.push('missing entry ' + req.url)
+    return
+  }
+  const ext = path.split('.').pop()
+  res.setHeader('Content-Type', contentTypes[ext])
+  res.end(files[path])
+})
+const opts = process.env.TVG_EXECUTABLE
+  ? { executablePath: process.env.TVG_EXECUTABLE }
+  : { channel: process.env.TVG_BROWSER || 'msedge' }
+const browser = await chromium.launch({ ...opts, headless: true })
+server.listen(0, '127.0.0.1')
+await once(server, 'listening')
+const site = 'http://127.0.0.1:' + server.address().port
+const zipURL = site + mount + 'index.html'
+async function pageAt(width, height, touch = false) {
+  const p = await browser.newPage({ viewport: { width, height }, hasTouch: touch, isMobile: touch })
+  p.setDefaultTimeout(10500)
+  p.on('pageerror', (e) => errors.push(e.stack))
+  p.on('requestfailed', (r) => errors.push(r.url().slice(0, 120) + ' ' + r.failure()?.errorText))
+  await p.route(/^https?:/, (route) => {
+    if (
+      !route
+        .request()
+        .url()
+        .startsWith(site + '/')
+    ) {
+      errors.push('outbound ' + route.request().url().slice(0, 100))
+      return route.abort()
+    }
+    return route.continue()
+  })
+  return p
+}
+async function see(p, id, text) {
+  await p
+    .locator('#' + id)
+    .filter({ hasText: text })
+    .waitFor({ state: 'visible' })
+}
+async function shot(p, name) {
+  const { fileURLToPath } = await import('node:url')
+  await p.screenshot({ path: fileURLToPath(new URL(name + '.png', out)) })
+}
+async function fps(p) {
+  const dt = await p.evaluate(async () => {
+    const next = () => new Promise((r) => requestAnimationFrame(r))
+    let t = await next()
+    const values = []
+    for (let i = 0; i < 100; i++) {
+      const end = await next()
+      if (i >= 10) values.push(end - t)
+      t = end
+    }
+    return values
+  })
+  dt.sort((a, b) => a - b)
+  const average = dt.reduce((a, b) => a + b, 0) / dt.length
+  console.log(
+    '帧间隔中位数',
+    dt[45].toFixed(1),
+    'ms，p95',
+    dt[85].toFixed(1),
+    'ms，平均',
+    (1000 / average).toFixed(1),
+    'fps'
+  )
+}
+async function battlefield() {
+  const p = await pageAt(1280, 720)
+  await p.context().setOffline(true)
+  await p.goto(offline.href)
+  await p.click('#deploy')
+  await see(p, 'benchName', '易拉罐突突机')
+  await p.click('#fitMod')
+  await see(p, 'gearReadout', '弹匣 45')
+  await shot(p, 'gear')
+  await p.click('#loadSlots button:nth-child(2)')
+  assert.ok(await p.locator('#fitMod').isHidden())
+  await p.click('#loadSlots button:first-child')
+  await see(p, 'fitMod', '拆下')
+  await p.click('#exitMap')
+  await p.click('#deploy')
+  await see(p, 'gearReadout', '弹匣 30')
+  for (let i = 1; i <= 4; i++) {
+    await p.click('#gearOptions button:nth-child(' + i + ')')
+    const vanilla = await p.locator('#gearReadout').textContent()
+    await p.click('#fitMod')
+    await see(p, 'fitMod', '拆下')
+    assert.notEqual(await p.locator('#gearReadout').textContent(), vanilla)
+    await p.click('#fitMod')
+    assert.equal(await p.locator('#gearReadout').textContent(), vanilla)
+  }
+  for (let j = 1; j <= 4; j++) {
+    await p.click('#crewList button:nth-child(' + j + ')')
+    for (let i = 1; i <= 5; i++) {
+      await p.click('#loadSlots button:nth-child(' + i + ')')
+      if (i !== 3) await p.click('#gearOptions button:last-child')
+      const id = await p.locator('#loadSlots button[aria-pressed=true] b').textContent()
+      assert.equal(await p.locator('#benchName').textContent(), id)
+    }
+  }
+  await p.click('#crewList button:nth-child(1)')
+  await p.click('#gearOptions button:first-child')
+  await p.click('#fitMod')
+  await p.click('#mapTab')
+  await p.click('#pins button:nth-child(2)')
+  await see(p, 'selectedOrder', '西货场')
+  assert.equal(await p.locator('#spawnList button:enabled').count(), 3)
+  await shot(p, 'order')
+  await p.click('#mapResume')
+  await p.waitForFunction(() => !!document.pointerLockElement)
+  await see(p, 'weapon', '易拉罐突突机')
+  await see(p, 'count', /^45$/)
+  await see(p, 'total', '135')
+  await see(p, 'thing', '装甲垃圾车')
+  await see(p, 'task', '西货场')
+  await see(p, 'kitBar', '沙发')
+  await shot(p, 'arrival')
+  await p.keyboard.press('3')
+  await see(p, 'warning', '咖啡')
+  await p.keyboard.press('4')
+  await see(p, 'notice', '沙发')
+  await p.keyboard.press('c')
+  await p.waitForFunction(() => document.querySelector('#kitBar').textContent.includes('s'))
+  await p.keyboard.press('2')
+  await see(p, 'weapon', '汽水榴弹炮')
+  await p.keyboard.press('q')
+  await see(p, 'weapon', '易拉罐突突机')
+  await p.keyboard.press('l')
+  await p.click('#crewList button:nth-child(4)')
+  await p.click('#gearOptions button:nth-child(3)')
+  await see(p, 'benchName', '板砖发射器')
+  await p.click('#fitMod')
+  await p.click('#mapResume')
+  await see(p, 'count', /^08$/)
+  await see(p, 'weapon', '板砖发射器')
+  await p.mouse.down({ button: 'right' })
+  await p.waitForSelector('#scope')
+  await p.mouse.up({ button: 'right' })
+  await p.keyboard.press('Tab')
+  await see(p, 'mapLabel', '退货港')
+  await p.click('#pins button:nth-child(4)')
+  await p.keyboard.press('Tab')
+  await see(p, 'task', '东船坞')
+  await p.keyboard.press('p')
+  await p.click('#reset')
+  await p.click('#kitTab')
+  await see(p, 'benchName', '板砖发射器')
+  await p.click('#mapTab')
+  await p.click('#pins button:nth-child(3)')
+  await p.click('#mapResume')
+  await p.keyboard.press('f')
+  await see(p, 'weapon', '装甲垃圾车')
+  await p.keyboard.down('w')
+  await p.waitForFunction(() => Number(document.querySelector('#count').textContent) > 33)
+  await p.keyboard.down('Enter')
+  await p.waitForFunction(
+    () =>
+      document.querySelector('#timer').textContent.startsWith('9:5') &&
+      Number(document.querySelector('#timer').textContent.slice(2)) <= 52,
+    {},
+    { timeout: 17800 }
+  )
+  await p.keyboard.up('Enter')
+  await p.keyboard.up('w')
+  await shot(p, 'combat')
+  await fps(p)
+  await p.keyboard.press('p')
+  await p.click('#home')
+  await p.click('#deploy')
+  await see(p, 'benchName', '板砖发射器')
+  await see(p, 'fitMod', '拆下')
+  await p.click('#exitMap')
+  await p.waitForSelector('#lobby')
+  await p.close()
+  console.log('通过 · 断网配装、实机模型、命令与重开、技能、瞄准镜、桥头驾驶和开炮')
+}
+
+async function mobileFront() {
+  const p = await pageAt(390, 844, true)
+  await p.goto(zipURL)
+  await p.tap('#deploy')
+  await p.tap('#crewList button:nth-child(2)')
+  await p.tap('#gearOptions button:first-child')
+  await p.tap('#fitMod')
+  await see(p, 'gearReadout', '弹匣 45')
+  await shot(p, 'mobile-kit')
+  for (const [width, height] of [
+    [320, 568],
+    [568, 320],
+    [390, 844],
+  ]) {
+    await p.setViewportSize({ width, height })
+    for (const id of ['#fitMod', '#mapResume', '#crewList', '#bench']) {
+      const rect = await p.locator(id).boundingBox()
+      assert.ok(
+        rect &&
+          rect.x >= 0 &&
+          rect.y >= 0 &&
+          rect.x + rect.width <= width + 1 &&
+          rect.y + rect.height <= height + 1,
+        id
+      )
+    }
+  }
+  await p.tap('#mapTab')
+  await p.tap('#pins button:nth-child(3)')
+  await p.tap('#spawnList button:nth-child(3)')
+  await p.tap('#mapResume')
+  await see(p, 'weapon', '易拉罐突突机')
+  await see(p, 'count', /^45$/)
+  await see(p, 'primaryTool', '维修')
+  await p.tap('#secondTool')
+  await p.waitForFunction(() => document.querySelector('#secondTool').textContent.endsWith('s'))
+  await p.tap('#aim')
+  await p.waitForSelector('#aim.aiming')
+  await p.tap('#aim')
+  await p.tap('#locate')
+  await see(p, 'selectedOrder', '跨江桥')
+  await shot(p, 'mobile-map')
+  await p.setViewportSize({ width: 844, height: 390 })
+  await p.tap('#kitTab')
+  await p.tap('#crewList button:nth-child(3)')
+  await p.tap('#mapResume')
+  await see(p, 'weapon', '废电池滚筒')
+  await p.tap('#primaryTool')
+  await see(p, 'notice', '冰箱')
+  await p.tap('#switch')
+  await see(p, 'weapon', '汽水榴弹炮')
+  await shot(p, 'mobile-attack')
+  await p.setViewportSize({ width: 568, height: 320 })
+  await p.tap('#pause')
+  assert.ok(
+    await p
+      .locator('#paused .sheet')
+      .evaluate((e) => e.clientHeight >= e.scrollHeight && e.clientWidth >= e.scrollWidth)
+  )
+  await p.tap('#helpPause')
+  const instructions = p.locator('#manual .scroll')
+  await instructions.evaluate((e) => {
+    e.scrollTop = e.scrollHeight
+  })
+  assert.ok(await instructions.evaluate((e) => e.scrollTop > 0))
+  await p.tap('#manual .close')
+  await p.tap('#continue')
+  await p.waitForSelector('#hud')
+  await p.close()
+  console.log('通过 · ZIP 触控选择兵种、指定部署、施放装备、开镜、横竖屏地图与战地换装')
+}
+
+async function desktop() {
+  const p = await pageAt(1280, 720)
+  await p.context().setOffline(true)
+  await p.goto(offline.href)
+  await p.waitForSelector('#start')
+  await shot(p, 'lobby')
+  await p.click('#creditsBtn')
+  await see(p, 'licenses', 'Rudolph.A.Furtado')
+  await p.keyboard.press('Escape')
+  await p.click('#guideBtn')
+  await see(p, 'manual', '整件搬走')
+  await p.click('#manual .close')
+  const rect = await p.locator('#start').boundingBox()
+  const x = rect.x + rect.width / 2,
+    y = rect.y + rect.height / 2
+  await p.click('#start')
+  await p.waitForFunction(() => !!document.pointerLockElement)
+  await see(p, 'thing', '黄包车')
+  await shot(p, 'first-person')
+  await fps(p)
+  await p.mouse.move(x - 123, y - 32)
+  await see(p, 'thing', '喷气发动机')
+  await p.keyboard.down('e')
+  await see(p, 'notice', '拆下了喷气发动机')
+  await p.mouse.move(x + 83, y - 113, { steps: 6 })
+  await p.waitForTimeout(320)
+  await p.mouse.move(x - 123, y - 32, { steps: 6 })
+  await see(p, 'thing', '喷气发动机 → 黄包车')
+  await shot(p, 'weld')
+  await p.keyboard.up('e')
+  await see(p, 'notice', /喷气发动机\s*\+\s*黄包车/)
+  await p.mouse.move(x, y)
+  await p.waitForTimeout(240)
+  await p.mouse.click(x, y)
+  await see(p, 'count', '11')
+  await p.waitForTimeout(270)
+  assert.equal(await p.locator('#count').textContent(), '11')
+  await p.keyboard.press('r')
+  await see(p, 'weapon', '装填')
+  await see(p, 'count', '12')
+  await p.keyboard.press('q')
+  await see(p, 'weapon', '汽水榴弹炮')
+  await p.keyboard.press('f')
+  await see(p, 'total', 'km/h')
+  await p.keyboard.down('w')
+  await p.waitForFunction(() => Number(document.querySelector('#count').textContent) > 12)
+  await p.keyboard.up('w')
+  await p.keyboard.down('Space')
+  await see(p, 'count', /^0$/)
+  await p.keyboard.up('Space')
+  await p.keyboard.press('v')
+  await shot(p, 'cockpit')
+  await p.keyboard.press('f')
+  await see(p, 'weapon', '汽水榴弹炮')
+  await p.keyboard.press('t')
+  await see(p, 'event', '低重力')
+  await p.keyboard.press('h')
+  await see(p, 'manual', '操作说明')
+  await p.click('#manual .close')
+  await p.waitForSelector('#hud')
+  await p.keyboard.press('p')
+  await see(p, 'stats', /拆下 1\s+拼装 1/)
+  await p.check('#low')
+  await p.click('#reset')
+  await see(p, 'weapon', '全自动皮搋子')
+  await p.keyboard.press('b')
+  await see(p, 'mission', '停稳 5 秒')
+  await p.keyboard.press('p')
+  await p.click('#home')
+  await p.waitForSelector('#start')
+  await p.close()
+  console.log('通过 · 单文件断网、鼠标锁定、拆装、射击、驾驶、暂停、重置与切换模式')
+}
+
+async function touch() {
+  const p = await pageAt(390, 844, true)
+  await p.goto(zipURL)
+  await p.waitForSelector('#start')
+  await shot(p, 'mobile')
+  await p.tap('#start')
+  await see(p, 'use', '上车')
+  await p.tap('#switch')
+  await see(p, 'weapon', '汽水榴弹炮')
+  await p.setViewportSize({ width: 844, height: 390 })
+  await p.waitForTimeout(230)
+  await shot(p, 'landscape')
+  const cdp = await p.context().newCDPSession(p)
+  const send = (type, coords) =>
+    cdp.send('Input.dispatchTouchEvent', { type, touchPoints: coords.map(([x, y], id) => ({ x, y, id })) })
+  const swipe = async (a, b) => {
+    await send('touchStart', [a])
+    await send('touchMove', [b])
+    await send('touchEnd', [])
+  }
+  await swipe([505, 175], [450, 160])
+  await see(p, 'thing', '喷气发动机')
+  await p.tap('#grab')
+  await see(p, 'notice', '拆下了喷气发动机')
+  await see(p, 'grab', '装上')
+  await p.tap('#grab')
+  await see(p, 'notice', /喷气发动机\s*\+\s*黄包车/)
+  await p.tap('#use')
+  await see(p, 'use', '下车')
+  const center = async (id) => {
+    const { x, y, width, height } = await p.locator('#' + id).boundingBox()
+    return [Math.round(x + width / 2), Math.round(y + height / 2)]
+  }
+  const stick = await center('pad')
+  await send('touchStart', [stick, await center('fire')])
+  await send('touchMove', [[stick[0], stick[1] - 41], await center('fire')])
+  await p.waitForFunction(() => Number(document.querySelector('#count').textContent) > 10)
+  await shot(p, 'drive-touch')
+  await send('touchEnd', [])
+  await p.tap('#use')
+  await see(p, 'weapon', '汽水榴弹炮')
+  await p.tap('#pause')
+  await see(p, 'stats', '拼装 1')
+  await p.tap('#toggleMatch')
+  await see(p, 'mission', '停稳 5 秒')
+  await p.tap('#pause')
+  await see(p, 'stats', '拼装 1')
+  await p.tap('#toggleMatch')
+  await see(p, 'mission', '自由试验')
+  await p.close()
+  console.log('通过 · ZIP 子目录、手机横竖屏、划动拆装、双指驾驶和开炮')
+}
+async function frame() {
+  const p = await pageAt(1024, 680)
+  await p.goto(site + '/frame')
+  const f = p.frameLocator('iframe')
+  await f.locator('#fight').click()
+  await f.locator('#mission').filter({ hasText: '停稳 5 秒' }).waitFor()
+  await f.locator('#play').click({ position: { x: 350, y: 320 } })
+  await f.locator('#count').filter({ hasText: '11' }).waitFor()
+  await p.mouse.move(495, 321)
+  await p.mouse.down()
+  await p.mouse.move(521, 333, { steps: 4 })
+  await p.mouse.up()
+  await p.waitForTimeout(350)
+  assert.equal(await f.locator('#count').textContent(), '11')
+  await p.keyboard.down('ArrowRight')
+  await p.waitForTimeout(400)
+  await p.keyboard.up('ArrowRight')
+  await f.locator('#pause').click()
+  await f.locator('#continue').click()
+  await f.locator('#resultLabel').filter({ hasText: '车位被抢了' }).waitFor({ timeout: 47000 })
+  await shot(p, 'result')
+  await p.setViewportSize({ width: 568, height: 320 })
+  assert.ok(
+    await f
+      .locator('#result .sheet')
+      .evaluate((e) => e.clientHeight >= e.scrollHeight && e.clientWidth >= e.scrollWidth)
+  )
+  await f.locator('#again').click()
+  await p.setViewportSize({ width: 1024, height: 680 })
+  await f.locator('#mission').filter({ hasText: '停稳 5 秒' }).waitFor()
+  await f.locator('#pause').click()
+  await f.locator('#toggleMatch').click()
+  await f.locator('#mission').filter({ hasText: '自由试验' }).waitFor()
+  await p.close()
+  console.log('通过 · 禁止锁鼠标的 iframe、实际计时对局、结算与再来一局')
+}
+try {
+  await battlefield()
+  await mobileFront()
+  await desktop()
+  await touch()
+  await frame()
+  assert.deepEqual(errors, [])
+  console.log('浏览器', browser.version(), '· 无脚本异常、缺失资源或外部请求')
+} catch (e) {
+  for (const context of browser.contexts())
+    for (const p of context.pages()) {
+      await shot(p, 'failed').catch(() => {})
+    }
+  console.error(errors.slice(0, 8))
+  throw e
+} finally {
+  await browser.close()
+  server.close()
+}

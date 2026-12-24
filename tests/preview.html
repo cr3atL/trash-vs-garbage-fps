@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="zh">
+  <meta charset="utf-8" /><link rel="icon" href="data:," /><title>试验场 · 镜头校准</title
+  ><style>
+    @font-face {
+      font-family: Smiley;
+      src: url('../assets/smiley.woff2');
+    }
+    body {
+      margin: 0;
+      overflow: hidden;
+    }
+    canvas {
+      display: block;
+      width: 100vw;
+      height: 100vh;
+    }</style
+  ><canvas></canvas>
+  <script type="module">
+    import R from '@dimforge/rapier3d-compat'
+    import { Game, controls } from '../src/game.ts'
+    import { View } from '../src/view.ts'
+    const view = new View(document.querySelector('canvas'))
+    await Promise.all([view.load(), R.init()])
+    const game = new Game(),
+      c = controls()
+    window.render = (menu) => {
+      view.resize()
+      view.render(game, 0.016, c, menu, game.focus().part)
+    }
+    Object.assign(window, { view, game, c })
+    render(true)
+  </script>
+</html>
