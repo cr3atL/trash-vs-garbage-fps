@@ -9,10 +9,10 @@
     <meta name="theme-color" content="#181914" />
     <link rel="icon" href="data:," />
     <title>垃圾 VS 垃圾 · 退货港</title>
-    <script type="module" crossorigin src="./assets/index-Cw7UscFR.js"></script>
+    <script type="module" crossorigin src="./assets/index-D7E2DPwv.js"></script>
     <link rel="modulepreload" crossorigin href="./assets/physics-DrYUpuhp.js">
-    <link rel="modulepreload" crossorigin href="./assets/three-DyRF9H7Q.js">
-    <link rel="stylesheet" crossorigin href="./assets/index-D6t785pS.css">
+    <link rel="modulepreload" crossorigin href="./assets/three-92fZTA-0.js">
+    <link rel="stylesheet" crossorigin href="./assets/index-CJDYCNRK.css">
   </head>
   <body data-mode="loading">
     <main id="game">
@@ -72,7 +72,13 @@
           <div id="sectors"></div>
           <div id="task"><span></span><i></i></div>
           <div id="reports"></div>
-          <div id="waypoints"></div>
+          <div id="dispatch" hidden><i data-icon="package"></i><b></b><span></span><time></time></div>
+          <div id="waypoints">
+            <div id="parcelPin" hidden><b>袋</b><span></span></div>
+          </div>
+          <button id="marketBtn" title="废品拼单 (B)" aria-label="废品拼单" aria-haspopup="dialog" hidden>
+            <i data-icon="box"></i><kbd class="desktop">B</kbd><span>拼单</span>
+          </button>
           <button id="locate" title="战术地图 (Tab)" aria-label="打开战术地图">
             <canvas id="localMap" width="340" height="340"></canvas>
             <span class="desktop">TAB</span>
@@ -126,12 +132,29 @@
         <button id="near" aria-label="拉近"><i data-icon="minus"></i></button>
         <button id="extra">异变</button>
         <button id="split">拆出</button>
+        <button id="stunt" hidden>退货</button>
         <div id="toolsTouch" hidden>
           <button id="primaryTool" aria-label="使用兵种装备"></button>
           <button id="secondTool" aria-label="使用自选工具"></button>
           <button id="toss" aria-label="投掷"></button>
           <button id="aim" aria-label="瞄准"><i data-icon="crosshair"></i></button>
         </div>
+      </div>
+      <div id="market" class="overlay" hidden>
+        <section class="orderSheet" role="dialog" aria-modal="true" aria-labelledby="marketTitle">
+          <header>
+            <h2 id="marketTitle"><i data-icon="box"></i>废品拼单</h2>
+            <span>三选一 · 当场空投</span>
+            <button id="marketClose" aria-label="返回战场" title="返回战场 (B)">
+              <i data-icon="close"></i>
+            </button>
+          </header>
+          <div id="offers"></div>
+          <footer>
+            <span id="marketInfo" role="status"></span>
+            <button id="marketWeather"><kbd class="desktop">T</kbd><span></span></button>
+          </footer>
+        </section>
       </div>
       <div id="tactics" class="overlay" hidden>
         <section class="mapSheet" role="dialog" aria-modal="true" aria-labelledby="mapLabel">
@@ -161,7 +184,7 @@
               <div id="crewTrait"></div>
               <div id="loadSlots" hidden></div>
               <div id="fieldOrders">
-                <p>一船垃圾，两岸拒收。占住三座签收台，耗尽对方兵力。</p>
+                <p></p>
                 <div class="orderGroup">
                   <h3>小队目标</h3>
                   <div id="selectedOrder" aria-live="polite"></div>
@@ -210,10 +233,23 @@
             </p>
             <p>
               点小地图或按 Tab
-              指挥小队、选择部署点。侦察兵放下的打卡机也能选。签收台可以搬，西桥可以拆，公厕边的复活机也可以扛走。
+              指挥小队、选择部署点。还可以选侦察兵的打卡机，或附近没有敌人的拼单营业厅。签收台可以搬，西桥可以拆，公厕边的复活机也可以扛走。
             </p>
             <p>在「兵种配装」选主武器，点「装上」试用改件。部署出发或返回战场时保存配装。</p>
             <p>路过战斗留下的空桶可回收主武器弹药。基地、安全据点和爱心冰箱也能补给。副武器备弹不限。</p>
+            <p>
+              车上按 Q
+              或点「退货」，短暂弹回两枚来袭炮弹，还能震飞散件和金袋。老板椅上这招变成「弹射」，把自己射到空中。
+            </p>
+            <h3>全港抢金袋</h3>
+            <p>
+              人或车靠近自动接袋。按 E 或点「传包」沿黄点扔出。跨江到付要投进 E，守住
+              A。金袋之王要留在中场，每满 3 秒扣对手 1 兵力。击鼓传包到点，袋子在哪岸就罚哪队。
+            </p>
+            <p>
+              步行时按 V 或点「飞索」，勾墙和车把自己拉过去，勾散件收回来，勾敌兵能扯掉金袋。按 B
+              或点「拼单」空投拼装件，占点、助人、击退和传包能缩短等待。
+            </p>
             <div class="helpGrid">
               <div class="desktop">
                 <h3>步行与射击</h3>
@@ -234,6 +270,8 @@
                   <dd>上下车，车内左键开炮</dd>
                   <dt>空格 / R / V</dt>
                   <dd>刹车 / 扶正 / 换视角</dd>
+                  <dt>Q</dt>
+                  <dd>车上退货，老板椅弹射</dd>
                   <dt>浴缸飞行</dt>
                   <dd>空格上升，Shift 下降</dd>
                   <dt>磁吊</dt>
@@ -255,6 +293,8 @@
                   <dd>扔出去</dd>
                   <dt>G / T</dt>
                   <dd>开关动力 / 触发异变</dd>
+                  <dt>V / B</dt>
+                  <dd>步行飞索 / 废品拼单</dd>
                 </dl>
               </div>
               <div class="mobile">
