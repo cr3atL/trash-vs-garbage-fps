@@ -11,7 +11,7 @@ export const show = (id: string, on: boolean) => {
 export function content(node: Element, text: string) {
   if (node.textContent !== text) node.textContent = text
 }
-export type OverlayAction = 'pause' | 'help' | 'mute' | 'battle' | 'escape' | 'map' | 'loadout'
+export type OverlayAction = 'pause' | 'help' | 'mute' | 'battle' | 'escape' | 'map' | 'loadout' | 'garage'
 export class Input {
   game: Game
   control = controls()
@@ -298,6 +298,13 @@ export class Input {
         break
       case 'KeyE':
         g.grab(e.altKey)
+        break
+      case 'KeyX':
+        e.preventDefault()
+        this.action('garage')
+        break
+      case 'KeyZ':
+        g.garage.collect(g)
         break
       case 'KeyF':
         g.interact()

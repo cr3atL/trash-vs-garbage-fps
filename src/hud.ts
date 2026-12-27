@@ -234,6 +234,7 @@ export class HUD {
         name = p.name
         if (p.rig.active) name += ' · 动力开启'
         verbs.push(root ? '按住 E:搬走' : '按住 E:拆下')
+        if (!touch && g.garage.canCollect(g, p)) verbs.push('Z:回收')
         const tip = equipment[p.kind]
         if (tip && g.time > 6 && !focus.seat && g.time > this.tipUntil) this.hint(g, p.kind, tip)
       }
@@ -341,6 +342,7 @@ export class HUD {
     } else this.point(g, view)
     this.context(g, input.touch, focus)
     const aiming = input.control.aim && !g.shop.grip && !g.driving
+    show('garageBtn', g.moving && !g.driving && !aiming && !g.front?.dispatch.isMine(g))
     if (aiming) show('prompt', false)
     show('keys', g.player.alive && !(aiming && g.front))
     input.touchLabels()

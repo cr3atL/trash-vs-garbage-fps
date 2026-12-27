@@ -21,7 +21,11 @@ import {
   Heart,
   Play,
   X,
+  Save,
+  Undo2,
+  Rotate3D,
 } from 'lucide'
+import { GaragePanel } from './garage.ts'
 import { Game } from './game.ts'
 import { Deployment } from './deployment.ts'
 import { Market } from './market.ts'
@@ -56,6 +60,9 @@ const icons = {
   heart: Heart,
   play: Play,
   close: X,
+  save: Save,
+  undo: Undo2,
+  rotate: Rotate3D,
 }
 function icon(name: keyof typeof icons) {
   const svg = createElement(icons[name])
@@ -161,7 +168,8 @@ async function start() {
     save('muted', sound.enabled ? 'no' : 'yes')
   }
   soundIcon()
-  let state: 'lobby' | 'play' | 'paused' | 'result' | 'tactics' | 'market' = 'lobby'
+  let state: 'lobby' | 'play' | 'paused' | 'result' | 'tactics' | 'market' | 'garage' = 'lobby'
+  let garage: GaragePanel | undefined
   let beforeMap: 'lobby' | 'play' | 'paused' = 'lobby'
   let overlay: 'manual' | 'credits' | undefined
   let guideReturn = false
@@ -191,6 +199,7 @@ async function start() {
     show('result', state === 'result')
     show('tactics', state === 'tactics')
     show('market', state === 'market')
+    show('garage', state === 'garage')
     show('touch', play && input.touch)
     if (play) {
       sound.unlock()
@@ -332,6 +341,20 @@ async function start() {
     market.open(game)
   }
   button('marketBtn').onclick = shop
+  function openGarage() {
+    if (state !== 'play') return
+    const why = game.garage.blocked(game)
+    if (why) return game.notice(why)
+    if (game.front && !game.gear.atSupply(game) && game.garage.charge < 1)
+      return game.notice('时停恢复中 · 每 2 秒恢复 1 秒')
+    const focus = game.focus()
+    const target = game.shop.grip?.rig ?? (focus.part ?? focus.seat)?.rig
+    display('garage')
+    sound.pause()
+    garage ??= new GaragePanel(() => display('play'))
+    garage.open(game, target)
+  }
+  button('garageBtn').onclick = openGarage
   button('deploy').onclick = () => field(true, true)
   button('locate').onclick = () => field()
   button('mapResume').onclick = applyField
@@ -399,6 +422,10 @@ async function start() {
       return
     }
     if (action === 'escape') {
+      if (state === 'garage') {
+        garage!.escape()
+        return
+      }
       if (state === 'market') {
         display('play')
         return
@@ -412,6 +439,7 @@ async function start() {
     }
     if (action === 'pause' && state === 'play') display('paused')
     if (action === 'help') dialog('manual')
+    if (action === 'garage') openGarage()
     if (action === 'mute') mute()
     if (action === 'battle') game.front ? shop() : switchMatch()
     if (action === 'map' || action === 'loadout') field(action === 'loadout')
@@ -423,6 +451,7 @@ async function start() {
   window.addEventListener('keydown', (e) => {
     if (overlay && e.key !== 'Tab') return
     if (e.defaultPrevented) return
+    if (state === 'garage') garage!.key(e)
     if (state === 'market' && !e.repeat && !e.ctrlKey && !e.metaKey) market.key(e)
     if (state === 'tactics' && !e.repeat && !e.ctrlKey && !e.metaKey) {
       if (e.code === 'KeyL') {
@@ -438,11 +467,11 @@ async function start() {
     }
     if (
       e.key === 'Tab' &&
-      (overlay || state === 'paused' || state === 'result' || state === 'tactics' || state === 'market')
+      (overlay || state === 'paused' || state === 'result' || state === 'tactics' || state === 'market' || state === 'garage')
     ) {
       const panel = el(overlay ?? state)
-      const nodes = Array.from(panel.querySelectorAll<HTMLElement>('button,summary,input')).filter(
-        (n) => n.getClientRects().length && !n.matches(':disabled')
+      const nodes = Array.from(panel.querySelectorAll<HTMLElement>('button,summary,input,select')).filter(
+        (n) => n.getClientRects().length && !n.matches(':disabled') && !n.closest('[inert]')
       )
       e.preventDefault()
       const selected = nodes.indexOf(document.activeElement as HTMLElement)
@@ -470,6 +499,10 @@ async function start() {
     }
     if (state === 'tactics') {
       station.render(dt)
+      return
+    }
+    if (state === 'garage') {
+      garage!.tick()
       return
     }
     if (state !== 'play') return

@@ -166,7 +166,8 @@ export class Gear {
       if (kind !== 'mine') rig.root.serviceLimit = rig.root.health
       this.placed.push({ tool, part: rig.root, until: g.time + (kind === 'spawn' ? 180 : 52) })
       // One radio/camera or two pieces of other gear can be maintained at a time.
-      const previous = this.placed.filter((p) => p.tool === tool && g.shop.parts.has(p.part.id))
+      // Fabricated copies have no class deployment timer and do not occupy a loadout slot.
+      const previous = this.placed.filter((p) => p.tool === tool && Number.isFinite(p.until) && g.shop.parts.has(p.part.id))
       if (previous.length > (kind === 'spawn' || kind === 'camera' ? 1 : 2)) previous[0].until = g.time
       g.emit({ type: 'join', at, text: tools[tool].name + ' 已部署' })
       return true

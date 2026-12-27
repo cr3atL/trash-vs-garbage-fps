@@ -19,6 +19,7 @@ import { Grapple } from './grapple.ts'
 import { Stunt } from './stunt.ts'
 import { BotAim } from './botAim.ts'
 import { recipe, Surplus } from './surplus.ts'
+import { FREEZE, Garage } from './fabrication.ts'
 export { weapons }
 export const weather = ['低重力', '大风预警', '家具空投', '全港蹦迪', '废铁磁暴', '超级击飞']
 export const names = [
@@ -138,6 +139,7 @@ type Shell = {
 export type Focus = { hit?: RayHit; part?: Part; seat?: Part; guard?: Fighter; distance: number }
 export class Game {
   shop = new Workshop()
+  garage = new Garage()
   gear = new Gear()
   grapple = new Grapple()
   stunt = new Stunt()
@@ -361,7 +363,8 @@ export class Game {
     let seat = part?.rig.seat
     const at = this.player.pos
     if (!seat && !part) {
-      let nearest = 6.38
+      // Use the same reach as the grab ray when a just-welded car rolls slightly off the reticle.
+      let nearest = 6.8
       for (const rig of this.shop.rigs) {
         const p = rig.seat
         if (!p) continue
@@ -1347,7 +1350,8 @@ export class Game {
   }
 
   tick(c: Controls) {
-    if (this.result) return
+    if (this.result || this.garage.frozen) return
+    this.garage.charge = Math.min(FREEZE, this.garage.charge + STEP / 2)
     this.time += STEP
     this.cooldown = Math.max(0, this.cooldown - STEP)
     this.rescue = Math.max(0, this.rescue - STEP)

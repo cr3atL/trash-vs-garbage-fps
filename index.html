@@ -11,6 +11,7 @@
     <link rel="stylesheet" href="./src/style.css" />
     <link rel="stylesheet" href="./src/battle.css" />
     <link rel="stylesheet" href="./src/extra.css" />
+    <link rel="stylesheet" href="./src/garage.css" />
     <title>垃圾 VS 垃圾 · 退货港</title>
   </head>
   <body data-mode="loading">
@@ -51,6 +52,9 @@
         <button id="pause" title="暂停 (Esc)" aria-label="暂停"><i data-icon="pause"></i></button>
       </nav>
       <section id="hud" hidden aria-label="战况">
+        <button id="garageBtn" aria-label="时停拼装 (X)" aria-haspopup="dialog">
+          <i data-icon="tools"></i><kbd class="desktop">X</kbd><span>拼装</span>
+        </button>
         <div id="vignette"></div>
         <div id="ouch"></div>
         <div id="objective">
@@ -139,6 +143,58 @@
           <button id="aim" aria-label="瞄准"><i data-icon="crosshair"></i></button>
         </div>
       </div>
+      <div id="garage" class="overlay" hidden>
+        <section id="garagePanel" role="dialog" aria-modal="true" aria-labelledby="garageTitle">
+          <header>
+            <h2 id="garageTitle"><i data-icon="tools"></i>废品拼装台</h2>
+            <span id="freezeTime"></span>
+            <span id="metal"></span>
+            <button id="garageCancel" title="取消本次改动 (Esc)" aria-label="取消本次改动"><i data-icon="close"></i></button>
+          </header>
+          <div id="garageBody">
+            <div id="draft">
+              <div id="chooseRig">
+                <select id="baseRig" aria-label="改装目标"></select>
+                <button id="newRig"><i data-icon="plus"></i>新建</button>
+                <button id="undoPart" aria-label="撤销上一步" title="撤销 (Ctrl+Z)"><i data-icon="undo"></i></button>
+              </div>
+              <div id="drawing">
+                <canvas id="assemblyView" aria-label="拼装预览，拖动旋转，点选零件"></canvas>
+                <span id="emptyDraft">选择零件作为主体</span>
+                <span id="rigCount"></span>
+                <span id="orbitHint"><i data-icon="rotate"></i> 拖动旋转</span>
+              </div>
+              <div id="editPart">
+                <select id="fittedPart" aria-label="已装部件"></select>
+                <button id="cycleFace">换面</button>
+                <button id="turnPart">转向</button>
+                <button id="packPart">收回</button>
+              </div>
+            </div>
+            <div id="stores">
+              <nav aria-label="材料与图纸">
+                <button id="stockTab">背包</button>
+                <button id="nearTab">附近</button>
+                <button id="printsTab">蓝图</button>
+              </nav>
+              <div id="materialList"></div>
+            </div>
+          </div>
+          <footer>
+            <div id="garageNote" role="status"></div>
+            <button id="savePlan"><i data-icon="save"></i>存为蓝图</button>
+            <button id="buildNow">完成拼装 <kbd class="desktop">X</kbd></button>
+          </footer>
+          <form id="namePlan" hidden>
+            <div>
+              <label for="planName">蓝图名称</label>
+              <input id="planName" maxlength="18" autocomplete="off" required />
+              <button type="button" id="skipPlan">取消</button>
+              <button type="submit" id="storePlan">保存</button>
+            </div>
+          </form>
+        </section>
+      </div>
       <div id="market" class="overlay" hidden>
         <section class="orderSheet" role="dialog" aria-modal="true" aria-labelledby="marketTitle">
           <header>
@@ -225,6 +281,9 @@
           <button class="close" data-close aria-label="关闭"><i data-icon="close"></i></button>
           <h2 id="manualTitle">操作说明</h2>
           <div class="scroll">
+            <h3>时停拼装</h3>
+            <p>步行按 X 或点「拼装」。点零件自动安装，拖到模型上可选安装面。按 Z 回收散件。存为蓝图后可跨局制造，优先用背包材料，缺件扣废铁。按住 E 仍可自由拆装。</p>
+            <p>基地、安全据点和试验场不限时。前线最多时停 10 秒，行动 2 秒恢复 1 秒。到时确认或取消再返回战场。</p>
             <h3>退货港 · 征服</h3>
             <p>
               蓝方从南岸出发。站进据点圆圈，人数占优即可夺取签收台。控制至少三处就能持续消耗对方兵力。阵亡和载具瘫痪也会损失兵力。先耗尽的一方输，10

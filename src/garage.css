@@ -1,0 +1,272 @@
+#garageBtn {
+  position: absolute;
+  left: var(--safeL);
+  bottom: calc(var(--safeB) + 79px);
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.38em;
+  min-height: 38px;
+  min-width: 105px;
+  padding: 0 0.5em;
+  font: 18px var(--title);
+  color: var(--bone);
+  background: #121915ed;
+  border: 1px solid #fff6;
+  box-shadow: 0 3px 0 #1119;
+  transform: skew(-6deg);
+}
+#garageBtn svg {
+  color: var(--yellow);
+  transform: skew(6deg);
+}
+#garageBtn kbd {margin: 0}
+.front #garageBtn {left: calc(var(--safeL) + 117px)}
+@media (max-width: 915px) {
+  #garageBtn { bottom: calc(var(--safeB) + 75px) }
+}
+@media (max-width: 780px), (max-height: 530px) {
+  #garageBtn {min-width: 83px; min-height: 33px; font-size: 15px}
+  .front #garageBtn {left: calc(var(--safeL) + 92px)}
+}
+body.touch #garageBtn {
+  bottom: auto;
+  top: calc(var(--safeT) + clamp(77px, 19vmin, 113px) + 58px);
+  left: var(--safeL);
+  min-width: 76px;
+  min-height: 35px;
+  font-size: 16px;
+}
+
+#garage {
+  padding: min(3vh, 24px) min(3vw, 32px);
+  background: #080f0bd1;
+}
+#garagePanel {
+  --gap: clamp(12px, 2.3vmin, 22px);
+  --unit: clamp(38px, 6vh, 50px);
+  position: relative;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  width: min(1120px, 100%);
+  height: min(714px, 100%);
+  border-top: 6px solid var(--yellow);
+  background: linear-gradient(116deg, #19221ef9, #111511f5), url('../assets/rust.webp');
+  box-shadow: 0 18px 70px #0008;
+  padding: var(--gap);
+  gap: var(--gap);
+  color: var(--bone);
+  font: clamp(16px, 2.6vmin, 21px) var(--title);
+}
+#garagePanel :where(header, footer, nav, #chooseRig, #editPart, h2, button) {
+  display: flex;
+  align-items: center;
+  gap: 0.46em;
+}
+#garagePanel button, #garagePanel select {
+  justify-content: center;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  height: var(--unit);
+  border: 1px solid #fff3;
+  background: #f8ffe809;
+  padding-inline: 0.7em;
+  white-space: nowrap;
+}
+#garagePanel select {
+  min-width: 0;
+  flex: 1;
+  background: #17221f;
+  text-overflow: ellipsis;
+  color-scheme: dark;
+}
+#garagePanel select:focus-visible {outline: 2px solid #30e1fb}
+#garagePanel button:disabled {cursor: default; opacity: 0.41}
+#garagePanel button:not(:disabled):hover {border-color: var(--yellow); color: var(--yellow)}
+#garagePanel header {gap: var(--gap)}
+#garagePanel h2 {
+  font: 1.88em/1 var(--title);
+  margin: 0;
+  gap: 0.22em;
+}
+#garagePanel h2 svg {color: var(--yellow); width: 0.87em; height: 0.87em}
+#freezeTime {
+  padding: 0.2em 0.55em;
+  color: #96f8d3;
+  background: #164d41;
+  font-size: 0.88em;
+  transform: skew(-5deg);
+}
+#freezeTime.urgent {background: #832d1a; color: #ffe3c4}
+#metal {margin-left: auto; color: var(--yellow); white-space: nowrap}
+#garagePanel :is(#garageCancel,#undoPart) {width: var(--unit); padding: 0}
+#garagePanel #garageCancel svg {width: 1.3em; height: 1.3em}
+#garageBody {
+  display: grid;
+  gap: var(--gap);
+  grid-template-columns: minmax(0, 1.68fr) minmax(310px, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+}
+#draft, #stores {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-height: 0;
+}
+#draft {
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  padding: 0.62em;
+  background-color: #102e2c;
+  background-image: linear-gradient(#aaf4d911 1px,transparent 1px),
+    linear-gradient(90deg,#aaf4d911 1px,transparent 1px), radial-gradient(ellipse at center,#27867780,transparent 80%);
+  background-size: 32px 32px, 32px 32px, 100% 100%;
+  border: 1px solid #91daca50;
+}
+#drawing {position: relative; min-height: 0; isolation: isolate}
+#drawing:before {
+  content: '';
+  position: absolute;
+  inset: 69% 12% 1%;
+  background: radial-gradient(ellipse, #0010118c, transparent 67%);
+  z-index: -1;
+}
+#drawing span {
+  position: absolute;
+  bottom: 0.55em;
+  color: #cceade;
+  font-size: 0.84em;
+  text-shadow: 0 1px 4px #00150b;
+  pointer-events: none;
+}
+#drawing #orbitHint {right: 0}
+#drawing #emptyDraft {inset: 0; display: grid; place-items: center; font-size: 1.2em}
+#assemblyView {display: block; width: 100%; height: 100%; cursor: grab; touch-action: none}
+#assemblyView:active {cursor: grabbing}
+#stores {grid-template-rows: auto minmax(0, 1fr); gap: 0.6em}
+#garagePanel nav {gap: 0; background: #070b089c}
+#garagePanel nav button {flex: 1; padding: 0; color: #c7ccc0; border-color: transparent}
+#garagePanel nav button[aria-pressed=true], #garagePanel nav button[aria-pressed=true]:hover,
+#garagePanel :is(#buildNow, #storePlan) {
+  color: var(--ink);
+  background: var(--yellow);
+}
+#materialList {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  scrollbar-width: thin;
+  scrollbar-color: #adb5aa #101a16;
+  display: grid;
+  align-content: start;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.54em;
+}
+#materialList article {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  background: linear-gradient(145deg, #41493e, #282e25);
+}
+#materialList article button {
+  touch-action: pan-y;
+  border-color: #ffffff12;
+  position: relative;
+  padding: 0;
+}
+#materialList article button:first-child {
+  height: clamp(94px, 15vh, 124px);
+  flex-direction: column;
+  font-size: 1em;
+  gap: 0;
+  border-width: 2px;
+}
+#materialList article button[data-kind] {cursor: grab}
+@media (orientation: portrait) {
+  #materialList article button[data-kind] canvas {pointer-events: auto; touch-action: none}
+}
+#materialList article button[data-kind]:before {
+  content: '+';
+  position: absolute;
+  top: 0.14em;
+  left: 0.39em;
+  font: bold 1.08em sans-serif;
+  color: var(--yellow);
+}
+#materialList article small {position: absolute; top: 0.38em; right: 0.55em; color: #ffe585}
+#materialList article canvas {width: auto; max-width: 88%; height: 67%; object-fit: contain; pointer-events: none}
+#materialList article button:last-child {
+  font-size: 0.84em;
+  color: #e1e4d5;
+  background: #10150e80;
+  height: max(32px, calc(var(--unit) * 0.8));
+}
+#materialList p {grid-column: 1/-1; color: #c9d1c1; text-align: center}
+#materialList[data-tab=prints] {grid-template-columns: minmax(0, 1fr)}
+#materialList[data-tab=prints] article {grid-template-columns: minmax(0, 1fr) auto}
+#materialList[data-tab=prints] article button:first-child {
+  display: grid;
+  grid-template-columns: 31% minmax(0, 1fr);
+  grid-template-rows: auto auto auto;
+  text-align: left;
+  align-content: center;
+  gap: 0.12em;
+}
+#materialList[data-tab=prints] article canvas {grid-row: 1/4; width: 100%; height: auto; justify-self: center}
+#materialList[data-tab=prints] article b {font-weight: normal; overflow: hidden; text-overflow: ellipsis}
+#materialList[data-tab=prints] article span {font-size: 0.82em; color: #ecebdc}
+#materialList[data-tab=prints] article span:last-child {color: var(--yellow)}
+#materialList[data-tab=prints] article button:last-child {height: auto; padding: 0 0.55em}
+#garageNote {margin-right: auto; color: #c1ccbe; font-size: 0.91em; overflow-wrap: anywhere}
+#garageNote.bad {color: #ff9873}
+#garagePanel footer button {height: calc(var(--unit) * 1.22)}
+#garagePanel #buildNow {min-width: 9em; font-size: 1.16em}
+#garagePanel #buildNow kbd {margin: 0; background: var(--ink); color: var(--yellow); font-size: 0.7em}
+#garagePanel :is(#buildNow, #storePlan):hover {color: var(--ink); background: #fff09a}
+#namePlan {
+  position: absolute;
+  inset: 0;
+  background: #091410d9;
+  display: grid;
+  place-items: center;
+}
+#namePlan > div {
+  border-top: 4px solid var(--yellow);
+  background: #242923;
+  width: min(92%, 380px);
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  padding: 1em;
+  gap: 0.8em;
+}
+#namePlan :is(input,label) {grid-column: 1/-1}
+#namePlan input {width: 100%; min-width: 0; padding: 0.45em; font: inherit; user-select: text; color: var(--ink)}
+@media (max-width: 840px), (max-height: 550px) {
+  #garagePanel {--unit: 34px; --gap: 8px; font-size: 15px; border-width: 4px}
+  #garage {padding: 6px}
+  #garageBody {grid-template-columns: minmax(0, 1.42fr) minmax(222px, 1fr)}
+  #garagePanel :is(#editPart, #chooseRig, footer) {gap: 5px}
+  #garagePanel :is(#editPart, #chooseRig, footer) :is(button,select) {padding-inline: 0.4em}
+  #garagePanel #buildNow {min-width: 6em}
+  #materialList article button:first-child {height: 86px}
+  #materialList article canvas {height: 60%}
+  #draft {padding: 6px}
+  #garageNote {font-size: 13px}
+}
+@media (max-width: 559px) and (orientation: portrait) {
+  #garageBody {grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1.3fr) minmax(0, 1fr)}
+  #garagePanel h2 {font-size: 1.35em}
+  #garagePanel header {gap: 5px}
+  #garagePanel #freezeTime {font-size: 12px; padding: 0.18em 0.32em}
+  #garagePanel #metal {font-size: 13px}
+  #materialList {grid-template-columns: repeat(3,minmax(0,1fr))}
+  #materialList article button:first-child {font-size: 13px}
+  #garagePanel footer {display: grid; grid-template-columns: 1fr 1fr}
+  #garageNote {grid-column: 1/-1; text-align: center; min-height: 1.25em}
+  #garagePanel footer button {height: 36px}
+}
+@media (max-height: 380px) {
+  #garagePanel {--gap: 5px; --unit: 30px; font-size: 14px}
+  #garagePanel h2 {font-size: 1.45em}
+  #drawing #orbitHint {display: none}
+  #materialList article button:first-child {height: 76px}
+}
