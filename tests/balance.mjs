@@ -3,10 +3,30 @@ import { Worker, isMainThread, parentPort, workerData } from 'node:worker_thread
 import assert from 'node:assert/strict'
 import R from '@dimforge/rapier3d-compat'
 import { Game, controls } from '../src/game.ts'
+import { Assembly } from '../src/fabrication.ts'
+import { kits } from '../src/field.ts'
 import { heading, UP, clamp } from '../src/items.ts'
 
 // Pair the exact same route and equipment policy with either fast or slower reactions.
-const strategies = ['push', 'gear', 'builder', 'courier', 'rush']
+const strategies = ['push', 'gear', 'builder', 'courier', 'rush', 'field']
+function buildPost(g, state) {
+  const sector = g.front.inside
+  if (!sector || sector.moving || sector.posts.blue || sector.owner === 'blue' && !sector.pressured ||
+      g.time < state.next || g.garage.scrap < 4 || g.garage.charge < 3 || g.garage.blocked(g)) return
+  state.next = g.time + 3
+  const plan = kits[state.built % kits.length]
+  const draft = new Assembly(g)
+  g.garage.frozen = true
+  try {
+    if (draft.switchTo() || draft.retrofit(plan)) return
+    draft.spend(3)
+    if (draft.commit()) return
+    state.built++
+    state.next = g.time + 35
+  } finally {
+    g.garage.frozen = false
+  }
+}
 function player(g, c, step, policy, attention) {
   const me = g.player
   c.shoot = false
@@ -19,7 +39,8 @@ function player(g, c, step, policy, attention) {
   const strategy = policy === 'casual' ? 'push' : policy.replace(/^casual-/, '')
   const equipped = strategy !== 'push'
   const experimental = ['rush', 'courier'].includes(strategy)
-  const support = ['rush', 'builder'].includes(strategy)
+  const support = ['rush', 'builder', 'field'].includes(strategy)
+  if (strategy === 'field' && step % 4 === 0) buildPost(g, attention)
   let goal = g.front.destination(g, me, here).sub(here).setY(0)
   if (equipped) {
     const chase = experimental && bag.mode && !bag.isMine(g)
@@ -86,7 +107,7 @@ async function match({ seed, policy }) {
   const g = new Game('port'),
     f = g.front,
     c = controls()
-  const attention = { yaw: g.yaw }
+  const attention = { yaw: g.yaw, built: 0, next: 0 }
   let last = f.sectors.map((s) => s.owner),
     swaps = 0,
     maxParts = 0,
@@ -133,6 +154,11 @@ async function match({ seed, policy }) {
       deliveries: f.dispatch.deliveries,
       orders: g.surplus.count,
       hooks: g.grapple.uses,
+      built: attention.built,
+      fieldPaid: Math.round(f.works.paid.blue),
+      supportSeconds: Math.round(f.works.seconds),
+      delayed: Math.round(f.works.delayed),
+      reversals: f.works.reversals,
     }
   } finally {
     g.free()
@@ -192,6 +218,11 @@ if (!isMainThread) {
       'deliveries',
       'orders',
       'hooks',
+      'built',
+      'fieldPaid',
+      'supportSeconds',
+      'delayed',
+      'reversals',
     ])
       summary[k] = Math.round((10 * rows.reduce((s, r) => s + r[k], 0)) / rows.length) / 10
     console.log(JSON.stringify(summary))

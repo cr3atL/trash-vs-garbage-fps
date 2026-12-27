@@ -74,6 +74,36 @@ test('智能跟瞄逐步收敛，转动视角优先，松手后重新跟踪，�
   assert.equal(g.shots, 0)
 })
 
+test('跟瞄速度可调，最高档也不会一次硬锁', (t) => {
+  const { g, track } = range(t)
+  g.dev.aimbot = true
+  g.aim.settings.speed = 25
+  track(1)
+  const slow = g.yaw
+  g.yaw = 0.045
+  g.pitch = 0
+  g.aim.target = undefined
+  g.aim.settings.speed = 200
+  track(1)
+  assert.ok(g.yaw > 0 && g.yaw < slow && slow < 0.045)
+})
+
+test('范围圈直径按屏幕短边计算，横竖屏和开镜过渡都遵守圆形边界', (t) => {
+  const { g, enemy } = range(t)
+  g.dev.aimbot = true
+  g.aim.settings.range = 32
+  for (const aspect of [1.8, 0.5]) for (const fov of [71, 56, 40, 17]) {
+    g.aim.cameraFov = fov
+    for (const ratio of [1.02, 0.98]) {
+      const horizontal = Math.atan(Math.tan(fov * Math.PI / 360) * Math.min(aspect, 1) * 0.32 * ratio)
+      g.yaw = horizontal
+      g.pitch = Math.atan2(enemy.pos.y + 0.22 - g.eye.y, 10)
+      g.aim.update(g, true, false, 0, aspect)
+      assert.equal(g.aim.target, ratio < 1 ? enemy : undefined)
+    }
+  }
+})
+
 test('矮墙只露头时骨骼可见性分段，智能跟瞄打中露出的头部', (t) => {
   const { g, w, enemy, track } = range(t)
   w.fixed(v(0, 17.54, 5), v(4, 2, 0.2))

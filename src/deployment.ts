@@ -125,7 +125,8 @@ export class Deployment {
     content(el('mapLabel'), '退货港')
     const current = f.sectors[this.order]
     const title = current
-      ? (current.owner === 'blue' ? '防守 ' : '进攻 ') + current.title
+      ? (current.owner === 'blue' ? '防守 ' : '进攻 ') + current.title +
+        (current.posts.blue && !current.moving ? current.boost > 0 ? ' · 工事 +1.5' : ' · 工事待援' : '')
       : '点击地图上的据点下令'
     content(el('selectedOrder'), title)
     button('autoOrder').hidden = !current

@@ -7,6 +7,7 @@ import type { Input } from './input.ts'
 import type { View } from './view.ts'
 import { BattleHUD } from './battleHUD.ts'
 import { drawSkeletons } from './esp.ts'
+import { POST_REWARD } from './field.ts'
 
 const keys = (items: string[]) =>
   items
@@ -38,6 +39,7 @@ export class HUD {
   private salvo = new Map<NonNullable<Effect['target']>, { node: HTMLElement; damage: number }>()
   private tips = new Set<string>()
   private tip = ''
+  private tipKind = ''
   private tipDriving = false
   private tipUntil = 0
   private dots: HTMLElement[] = []
@@ -46,6 +48,7 @@ export class HUD {
     this.until = this.hit = this.hurt = this.tipUntil = this.incomingUntil = 0
     this.salvo.clear()
     this.tip = ''
+    this.tipKind = ''
     this.tips.clear()
     this.battle.reset()
     el('floatText').replaceChildren()
@@ -167,6 +170,7 @@ export class HUD {
   private hint(g: Game, kind: string, message: string) {
     if (!this.tips.has(kind)) {
       this.tips.add(kind)
+      this.tipKind = kind
       this.tip = message
       this.tipDriving = kind === 'fly' || kind === 'parry' || kind === 'eject' || kind === 'driving'
       this.tipUntil = g.time + 3.95
@@ -263,6 +267,12 @@ export class HUD {
       this.hint(g, 'rounds', '靠近散落的空桶，回收主武器弹药')
     if (g.front && !h && !g.driving && g.time > 10 && g.time < 18 && !g.grapple.uses)
       this.hint(g, 'reel', touch ? '对准高处点「飞索」，对准散件能勾回来' : 'V 勾墙飞过去，勾散件拉回来')
+    const sector = g.front?.inside
+    const needsPost = sector && !sector.moving && sector.owner !== 'blue' && !sector.posts.blue &&
+      !h && !g.driving && !g.front?.dispatch.isMine(g)
+    if (!needsPost && this.tipKind === 'field') this.tipUntil = 0
+    if (needsPost && g.time > this.tipUntil)
+      this.hint(g, 'field', (touch ? '点「拼装」' : '按 X') + '建工事，协助夺点扣敌 ' + POST_REWARD + ' 兵力')
     if (g.eventLeft > 0 && g.event === 0) this.tipUntil = 0
     content(el('tooltip'), this.tip)
     show(
@@ -278,6 +288,7 @@ export class HUD {
 
   update(g: Game, view: View, input: Input, focus: Focus) {
     if (g.dev.esp) drawSkeletons(el('esp') as HTMLCanvasElement, g, view)
+    show('aimCircle', g.dev.circle && g.moving && !g.driving && !g.shop.grip)
     const compact = innerWidth < 510
     const objective = g.contested
       ? '车位争夺中'

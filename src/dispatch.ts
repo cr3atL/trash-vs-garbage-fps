@@ -243,7 +243,13 @@ export class Dispatch {
           .sort((x, y) => x.a.pos.distanceToSquared(goal) - y.a.pos.distanceToSquared(goal))[0]
         this.cutoff = defense.a.index
       }
-      const count = this.carrier?.team === team ? 1 : 2
+      // A team that has lost a parcel's worth of tickets sends one more interceptor.
+      // Pulling a soldier away from the flags leaves room for a counter-push.
+      const enemy = opposite(team)
+      const chasing = this.carrier?.team === enemy && this.paid[enemy] - this.paid[team] >= contracts.hot.value
+      const count = this.carrier?.team === team ? 1 : chasing ? 3 : 2
+      if (this.cutoff !== undefined && this.carrier?.team === enemy)
+        candidates.splice(candidates.findIndex(p => p.a.index === this.cutoff), 1)
       for (const p of candidates.slice(0, count)) this.pursuit.add(p.a.index)
     }
   }

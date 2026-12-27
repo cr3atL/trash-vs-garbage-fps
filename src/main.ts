@@ -12,6 +12,9 @@ import {
   Minimize,
   Gamepad2,
   ChevronsRight,
+  ChevronsUp,
+  Target,
+  RotateCw,
   Wrench,
   Volume2,
   VolumeX,
@@ -54,6 +57,9 @@ const icons = {
   full: Maximize,
   gamepad: Gamepad2,
   next: ChevronsRight,
+  sprint: ChevronsUp,
+  fire: Target,
+  reload: RotateCw,
   tools: Wrench,
   volume: Volume2,
   swap: Repeat2,
@@ -113,6 +119,7 @@ function save(key: string, val: string) {
 // One stamp on the receipt celebrates what the player actually did, even on the losing side.
 function stamp(game: Game) {
   const f = game.front!
+  if (f.works.reversals > 0) return '桥头堡垒'
   if (game.stunt.returns >= 2) return '拒收专业户'
   if (f.dispatch.passes >= 2) return '金牌二传手'
   if (game.grapple.interceptions) return '半路截胡'
@@ -135,7 +142,8 @@ async function start() {
   await Promise.all([view.load(), R.init()])
   let game = new Game('port')
   const flags = game.dev
-  const developer = new DeveloperPanel(flags)
+  const tuning = game.aim.settings
+  const developer = new DeveloperPanel(flags, tuning)
   let choices = restoreChoices(read('kits'))
   const station = new Deployment()
   const input = new Input(game),
@@ -158,6 +166,18 @@ async function start() {
     assist.setAttribute('aria-valuetext', value)
   }
   setAssist()
+  const gyroSpeed = el('gyroSpeed') as HTMLInputElement
+  gyroSpeed.value = read('gyroSpeed') ?? '100'
+  function setGyroSpeed() {
+    input.gyro.sensitivity = gyroSpeed.valueAsNumber / 100
+    content(el('gyroValue'), gyroSpeed.value + '%')
+    gyroSpeed.setAttribute('aria-valuetext', gyroSpeed.value + '%')
+  }
+  setGyroSpeed()
+  gyroSpeed.oninput = () => {
+    setGyroSpeed()
+    save('gyroSpeed', gyroSpeed.value)
+  }
   assist.oninput = () => {
     setAssist()
     save('assist', assist.value)
@@ -173,7 +193,9 @@ async function start() {
     save('low', quality.checked ? 'yes' : 'no')
     redraw()
   }
+  const pauseSound = el('pauseSound') as HTMLInputElement
   function soundIcon() {
+    pauseSound.checked = sound.enabled
     const b = button('sound')
     b.replaceChildren(createElement(sound.enabled ? Volume2 : VolumeX))
     b.setAttribute('aria-label', sound.enabled ? '关闭声音' : '开启声音')
@@ -185,6 +207,7 @@ async function start() {
     sound.click()
     save('muted', sound.enabled ? 'no' : 'yes')
   }
+  pauseSound.onchange = mute
   soundIcon()
   let state: 'lobby' | 'play' | 'paused' | 'result' | 'tactics' | 'market' | 'garage' = 'lobby'
   let garage: GaragePanel | undefined
@@ -279,8 +302,9 @@ async function start() {
             Math.ceil(f.dispatch.paid.blue) +
             ' / ' +
             Math.ceil(f.dispatch.paid.red) +
-            '</b></p><p>800 吨垃圾运费 <b>' +
-            (won ? '对岸到付' : '本队承担') +
+            (f.works.seconds || f.works.delayed ? '</b></p><p>工事扣敌 / 助攻 / 拖延 <b>' +
+              Math.ceil(f.works.paid.blue) + ' / ' + Math.ceil(f.works.seconds) + '秒 / ' + Math.round(f.works.delayed) + '秒'
+              : '</b></p><p>800 吨垃圾运费 <b>' + (won ? '对岸到付' : '本队承担')) +
             '</b></p>'
         } else
           el('bill').innerHTML =
@@ -304,6 +328,7 @@ async function start() {
     game.free()
     game = new Game(port ? 'port' : 'yard')
     game.dev = flags
+    game.aim.settings = tuning
     input.game = game
     hook()
   }
@@ -432,19 +457,38 @@ async function start() {
     el(id).onclick = (e) => {
       if (e.target === el(id)) closeDialog()
     }
-  show('full', !!document.fullscreenEnabled)
-  button('full').onclick = async () => {
+  const root = document.documentElement as HTMLElement & { webkitRequestFullscreen?: () => void }
+  const doc = document as Document & { webkitFullscreenElement?: Element; webkitExitFullscreen?: () => void }
+  const fullscreen = () => !!(document.fullscreenElement || doc.webkitFullscreenElement)
+  let errorTimer = 0
+  const fullError = () => {
+    content(el('fullNotice'), '当前浏览器或嵌入页面不允许全屏')
+    show('fullNotice', true)
+    clearTimeout(errorTimer)
+    errorTimer = window.setTimeout(() => show('fullNotice', false), 2600)
+  }
+  button('fullPause').onclick = button('full').onclick = async () => {
     try {
       if (document.fullscreenElement) await document.exitFullscreen()
-      else await document.documentElement.requestFullscreen()
-    } catch {
-      show('full', false)
-    }
+      else if (doc.webkitFullscreenElement) doc.webkitExitFullscreen?.()
+      else if (root.requestFullscreen) await root.requestFullscreen({ navigationUI: 'hide' })
+      else if (root.webkitRequestFullscreen) root.webkitRequestFullscreen()
+      else fullError()
+    } catch { fullError() }
   }
-  document.addEventListener('fullscreenchange', () => {
-    button('full').replaceChildren(createElement(document.fullscreenElement ? Minimize : Maximize))
-    button('full').setAttribute('aria-label', document.fullscreenElement ? '退出全屏' : '全屏')
-  })
+  const fullChanged = () => {
+    const active = fullscreen()
+    const label = active ? '退出全屏' : '全屏'
+    show('fullNotice', false)
+    button('full').replaceChildren(createElement(active ? Minimize : Maximize))
+    button('full').setAttribute('aria-label', label)
+    button('full').title = label
+    content(button('fullPause'), label)
+    view.resize()
+    redraw()
+  }
+  for (const event of ['fullscreenchange', 'webkitfullscreenchange']) document.addEventListener(event, fullChanged)
+  document.addEventListener('webkitfullscreenerror', fullError)
   input.action = (action) => {
     if (overlay) {
       if (action === 'escape') closeDialog()
@@ -536,6 +580,7 @@ async function start() {
     }
     if (state !== 'play') return
     carry += dt
+    game.aim.cameraFov = view.camera.fov
     while (carry >= STEP && !game.result) {
       game.tick(input.poll())
       carry -= STEP

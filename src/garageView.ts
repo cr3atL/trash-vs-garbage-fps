@@ -104,6 +104,7 @@ export class GarageView {
     }
     parts.forEach(append)
     if (ghost) append(ghost, -1)
+    this.group.updateMatrixWorld(true)
     this.frame.setFromObject(this.group)
   }
   show(parts: Piece[], selected: number, combat: boolean, ghost?: Piece) {

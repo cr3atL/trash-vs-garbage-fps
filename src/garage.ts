@@ -6,10 +6,12 @@ import { button, content, el, show } from './input.ts'
 import { equipment, quat, specs, v } from './items.ts'
 import type { Kind } from './items.ts'
 import { GarageView } from './garageView.ts'
+import { kits, moduleKind } from './field.ts'
+import type { Kit } from './field.ts'
 
 const key = 'tvg-yard/blueprints-v1'
-type Tab = 'stock' | 'near' | 'prints'
-const tabs: Tab[] = ['stock', 'near', 'prints']
+type Tab = 'field' | 'stock' | 'near' | 'prints'
+const tabs: Tab[] = ['field', 'stock', 'near', 'prints']
 function action(text: string, click: () => void, label?: string) {
   const b = document.createElement('button')
   b.textContent = text
@@ -103,7 +105,8 @@ export class GaragePanel {
     g.garage.frozen = true
     this.view.reset()
     this.index = 0
-    this.tab = 'stock'
+    show('fieldTab', !!g.front)
+    this.tab = g.front ? 'field' : 'stock'
     this.drag = this.remove = undefined
     this.refresh()
     this.since = performance.now()
@@ -238,6 +241,23 @@ export class GaragePanel {
     article.append(add, extra)
     return article
   }
+  private kitRow(kit: Kit) {
+    const d = this.desk
+    const { pieces, cost, error } = d.previewKit(kit)
+    const b = action('', () => this.run(d.retrofit(kit), kit.name + '已装配 · 停进圈，步兵占点 +1.5'),
+      '装配' + kit.name + ' · ' + kit.effect)
+    b.disabled = d.locked || !!error
+    const name = document.createElement('b')
+    const price = document.createElement('span')
+    const what = document.createElement('small')
+    name.textContent = kit.name
+    what.textContent = kit.effect
+    price.textContent = error || (cost ? cost + ' 废铁' : '使用背包')
+    b.dataset.kit = kit.parts[0]
+    b.title = pieces.slice(d.state.pieces.length).map(p => specs[p.kind].name).join(' + ')
+    b.append(this.view.thumbnail(pieces), name, what, price)
+    return b
+  }
   private blueprintRow(plan: Blueprint) {
     const article = document.createElement('article')
     const d = this.desk, { cost, bag } = d.quote(plan)
@@ -297,7 +317,8 @@ export class GaragePanel {
     const list = el('materialList')
     const top = list.dataset.tab === this.tab ? list.scrollTop : 0
     list.dataset.tab = this.tab
-    if (this.tab === 'prints') list.replaceChildren(...this.book.map((b) => this.blueprintRow(b)))
+    if (this.tab === 'field') list.replaceChildren(...kits.map((kit) => this.kitRow(kit)))
+    else if (this.tab === 'prints') list.replaceChildren(...this.book.map((b) => this.blueprintRow(b)))
     else list.replaceChildren(...(this.tab === 'stock' ? stacks(bag) : d.nearby).map((i) => this.row(i)))
     if (!list.childElementCount) {
       const msg = document.createElement('p')
@@ -306,7 +327,10 @@ export class GaragePanel {
     }
     list.scrollTop = top
     this.model()
-    note(message || (this.tab === 'prints'
+    note(message || (this.tab === 'field'
+      ? moduleKind(pieces) ? '工事就绪 · 停进圈，步兵占点 +1.5'
+        : pieces.length ? '改装当前物件 · 缺件用废铁补齐' : '新建路障工事 · 进圈协助步兵占点'
+      : this.tab === 'prints'
       ? edited ? '完成本次拼装后可制造蓝图' : '优先用背包材料，缺件用废铁补齐'
       : '点零件自动安装，拖到模型上选面'))
   }

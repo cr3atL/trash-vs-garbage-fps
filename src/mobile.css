@@ -1,0 +1,165 @@
+body:not(.touch) :is(#gyroMode, #gyroRow, #gyroError) {display: none}
+#gyroMode {
+  display: grid;
+  grid-template-columns: 1fr auto auto auto;
+  align-items: center;
+  gap: 4px;
+}
+#gyroMode button {
+  background: #ffffff12;
+  color: var(--bone);
+  font: 16px var(--title);
+  min-height: 38px;
+  padding: 0 11px;
+  border: 1px solid #ffffff44;
+  border-radius: 5px;
+  touch-action: manipulation;
+}
+#gyroMode button[aria-pressed=true] {background: var(--yellow); color: var(--ink)}
+#gyroValue {color: var(--yellow); font: 16px var(--title)}
+#gyroError {color: #ffd06a; grid-column: 1 / -1; font-size: 14px}
+#paused .twin:has(#low) {gap: 25px}
+@media (max-height: 540px) and (min-width: 520px) {
+  body.touch #paused .sheet {padding: 8px 15px; gap: 6px 18px}
+  body.touch #paused .action, body.touch #paused .twin button {min-height: 40px}
+  #gyroMode {font-size: 14px}
+  #gyroMode button {padding-inline: 8px}
+}
+@media (orientation: portrait) and (max-height: 710px) {
+  body.touch #paused .sheet {padding-block: 9px; gap: 6px}
+}
+#fullNotice {
+  position: absolute;
+  z-index: 15;
+  top: var(--safeT);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 9px 14px;
+  background: #10130eef;
+  color: var(--bone);
+  text-align: center;
+  font: 16px var(--title);
+  pointer-events: none;
+}
+
+/* Keep the trigger, scope and jump in the same arc when interaction prompts appear. */
+#touch button, #pad {touch-action: none; -webkit-touch-callout: none}
+#touch button {
+  border: 1.5px solid #fffbe5bb;
+  background: #101413a1;
+  text-shadow: 0 1px 2px #111;
+  box-shadow: 0 2px 5px #09120944, inset 0 0 0 3px #ffffff15;
+  font-size: clamp(15px, 3.55vmin, 21px);
+}
+#touch #fire {
+  bottom: calc(var(--y) + 0.66 * var(--size));
+  height: calc(var(--size) * 1.54);
+  width: calc(var(--size) * 1.54);
+  border: 2px solid #fff7c7;
+  background: #ffda29e8;
+  text-shadow: none;
+  box-shadow: 0 0 0 4px #24221255, inset 0 0 0 4px #fff6ba4d;
+}
+#touch #fire:active {background: #fff09e}
+#jump {right: var(--x); bottom: calc(var(--y) + 0.48 * var(--size))}
+#aim, #stunt {right: var(--x); bottom: calc(var(--y) + 1.8 * var(--size))}
+#touch #aim, #touch #stunt {width: calc(1.1 * var(--size)); height: calc(1.1 * var(--size))}
+#touch #aim svg {width: 1.72em; height: 1.72em}
+#touch #aim.aiming, #touch button:active {
+  background-color: #ffdd38e8;
+  color: var(--ink);
+  text-shadow: none;
+}
+#grab {right: calc(var(--x) + 1.52 * var(--size)); bottom: calc(var(--y) + 2.48 * var(--size))}
+#use {right: calc(var(--x) + 2.77 * var(--size)); bottom: calc(var(--y) + 2.48 * var(--size))}
+#touch :is(#grab,#use) {color: #ffe25c; border-color: #ffe16b; background: #211e10bc}
+#switch, #turn {right: calc(var(--x) + 4.05 * var(--size)); bottom: var(--y)}
+#reload, #near {right: calc(var(--x) + 2.86 * var(--size)); bottom: var(--y)}
+#extra {right: calc(var(--x) + 2.94 * var(--size)); bottom: calc(var(--y) + 1.23 * var(--size))}
+#far {right: var(--x); bottom: calc(var(--y) + 1.8 * var(--size))}
+#split {right: calc(var(--x) + 4.15 * var(--size)); bottom: calc(var(--y) + 1.23 * var(--size))}
+#leftFire {
+  top: calc(var(--safeT) + clamp(54px, 15vmin, 110px));
+  left: calc(var(--safeL) + clamp(98px, 25vmin, 152px));
+}
+#touch #leftFire {
+  width: calc(1.14 * var(--size));
+  height: calc(1.14 * var(--size));
+}
+#touch #leftFire svg {width: 1.8em; height: 1.8em}
+#touch #reload.loading svg {color: var(--yellow); animation: reloading 0.9s linear infinite}
+@keyframes reloading { to { transform: rotate(360deg) } }
+#pad svg {
+  position: absolute;
+  color: #fff9;
+  width: 22%;
+  height: 22%;
+  left: 39%;
+  top: 1%;
+  pointer-events: none;
+}
+#pad.sprinting {border-color: var(--yellow)}
+#pad.sprinting svg {color: var(--yellow); top: -23%}
+#pad.sprinting #thumb {background: #ffde47cc; border-color: var(--yellow)}
+#toolsTouch {pointer-events: none}
+body.touch #toolsTouch {gap: 6px}
+#touch #toolsTouch button {min-width: 40px; min-height: 40px; border-radius: 9px}
+#touch #toolsTouch button.charging {background: #10141399; border-color: #fff4}
+@media (orientation: landscape) {
+  body.touch #toolsTouch {left: 46%; bottom: var(--safeB); transform: translateX(-50%); right: auto}
+  body.touch #hud #tooltip {left: 42%; max-width: 36vw}
+  body.touch #marketBtn {
+    left: calc(var(--safeL) + clamp(84px, 21vmin, 124px));
+    top: var(--safeT);
+    right: auto;
+    min-width: 66px;
+    min-height: 36px;
+    font-size: 16px;
+  }
+  body.touch #arrayList {top: calc(var(--safeT) + 107px)}
+  body.touch #tools button {min-width: 39px; min-height: 39px}
+  body.touch #ammo {top: calc(var(--safeT) + 47px)}
+  body.touch #vitals {width: 88px}
+}
+@media (orientation: landscape) and (max-width: 650px) {
+  body.touch #marketBtn {min-width: 56px; font-size: 14px; left: calc(var(--safeL) + 85px)}
+  body.touch #marketBtn svg {display: none}
+  body.touch #touch {--x: var(--safeR); --y: calc(2px + var(--safeB)); --size: 41px}
+  body.touch #toolsTouch {left: 44%}
+  #touch #toolsTouch button {min-width: 38px; min-height: 37px; padding-inline: 4px}
+  body.touch #arrayList {top: calc(var(--safeT) + 101px); font-size: 10px}
+  body.touch #hud {--dev-height: 12px}
+}
+@media (orientation: portrait) {
+  body.touch #touch {
+    --size: clamp(41px, min(12vw, 8vh), 70px);
+    --x: var(--safeR);
+    --y: calc(var(--safeB) + var(--size) * 1.67);
+  }
+  #touch #pad {left: var(--safeL); bottom: var(--y)}
+  #touch #leftFire {top: auto; bottom: calc(var(--y) + 3.15 * var(--size)); left: var(--safeL)}
+  #touch :is(#switch,#turn) {bottom: var(--safeB); right: calc(var(--safeR) + 0.25 * var(--size))}
+  #touch :is(#reload,#near) {bottom: var(--safeB); right: calc(var(--safeR) + 1.5 * var(--size))}
+  #touch #split {bottom: var(--safeB); right: calc(var(--safeR) + 2.75 * var(--size))}
+  body.touch #toolsTouch {
+    left: var(--safeL);
+    right: auto;
+    bottom: var(--safeB);
+    transform: none;
+  }
+  body.touch #toolsTouch button {min-height: var(--size); min-width: var(--size)}
+  body.touch #hud #tooltip {
+    bottom: calc(50% + 33px);
+    max-width: 72vw;
+    padding: 4px 9px;
+    font-size: clamp(13px, 3.8vw, 17px);
+  }
+}
+@media (orientation: portrait) and (max-width: 458px) {
+  body.touch[data-mode='play'] #sound {display: none}
+  body.touch #touch {--x: max(env(safe-area-inset-right), 9px)}
+  body.touch #task {max-width: calc(100vw - 184px); white-space: normal; text-align: center}
+}
+@media (orientation: portrait) and (max-width: 360px) {
+  body.touch[data-mode='play'] #tools {right: max(6px,env(safe-area-inset-right))}
+}

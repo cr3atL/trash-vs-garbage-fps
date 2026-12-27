@@ -1,6 +1,7 @@
 import { controls } from './game.ts'
 import type { Game } from './game.ts'
 import { clamp } from './items.ts'
+import { Gyro, type GyroMode } from './gyro.ts'
 
 export const el = (id: string) => document.getElementById(id)!
 export const button = (id: string) => el(id) as HTMLButtonElement
@@ -12,6 +13,14 @@ export function content(node: Element, text: string) {
   if (node.textContent !== text) node.textContent = text
 }
 export type OverlayAction = 'pause' | 'help' | 'mute' | 'battle' | 'escape' | 'map' | 'loadout' | 'garage'
+type Finger = {
+  action: string
+  x: number
+  y: number
+  started: number
+  wasAiming: boolean
+  dragged: boolean
+}
 export class Input {
   game: Game
   control = controls()
@@ -19,9 +28,25 @@ export class Input {
   touch = matchMedia('(pointer:coarse)').matches
   sensitivity = 1
   assist = 0.5
+  gyro = new Gyro(
+    (dx, dy) => {
+      const g = this.game
+      if (!this.active || !this.touch || !g.player.alive || g.driving || g.shop.grip) return
+      if (this.gyro.mode === 'ads' && !this.control.aim) return
+      const scale = this.control.aim ? g.weapon.zoom / 71 : 1
+      this.steer(dx * scale, dy * scale)
+    },
+    (mode, error) => {
+      for (const b of document.querySelectorAll<HTMLButtonElement>('[data-gyro]'))
+        b.setAttribute('aria-pressed', String(b.dataset.gyro === mode))
+      content(el('gyroError'), error ?? '')
+      show('gyroError', !!error)
+      if (error && this.active) this.game.notice(error)
+    }
+  )
   action: (key: OverlayAction) => void = () => {}
   private keys = new Set<string>()
-  private pointers = new Map<number, { action: string; x: number; y: number }>()
+  private pointers = new Map<number, Finger>()
   private mouse = false
   private dragFrom?: { x: number; y: number }
   private pressedAt?: number
@@ -30,11 +55,12 @@ export class Input {
   private wasLocked = false
   private lastLock = 0
   private pad = { x: 0, z: 0 }
-  private mobileHold = false
   private touchAction = ''
   constructor(game: Game) {
     this.game = game
     document.body.classList.toggle('touch', this.touch)
+    for (const b of document.querySelectorAll<HTMLButtonElement>('[data-gyro]'))
+      b.onclick = () => this.gyro.select(b.dataset.gyro as GyroMode)
     window.addEventListener(
       'pointerdown',
       (e) => {
@@ -66,6 +92,9 @@ export class Input {
       if (e.code === 'KeyE') this.game.drop()
     })
     window.addEventListener('blur', () => this.blur())
+    window.addEventListener('resize', () => {
+      if (this.active && this.touch && this.pointers.size) this.clear()
+    })
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) this.blur()
     })
@@ -77,6 +106,17 @@ export class Input {
       if (!this.active) return
       if (e.pointerType !== 'mouse') {
         e.preventDefault()
+        const pad = el('pad')
+        const r = pad.getBoundingClientRect()
+        if (!this.has('pad') && e.clientX < Math.min(innerWidth * 0.34, r.right + r.width * 0.6) &&
+            e.clientY > r.top - r.height * 0.32 && e.clientY < r.bottom + r.height * 0.25) {
+          // Start a floating joystick when the left thumb lands just outside its home circle.
+          const x = clamp(e.clientX - r.left - r.width / 2, -r.left, r.width * 0.55)
+          const y = clamp(e.clientY - r.top - r.height / 2, -r.height * 0.32, innerHeight - r.bottom)
+          pad.style.transform = 'translate(' + x + 'px,' + y + 'px)'
+          this.track(e, 'pad')
+          return
+        }
         if (!this.has('look')) this.track(e, 'look')
       } else {
         if (this.touch) {
@@ -127,11 +167,11 @@ export class Input {
         if (act === 'primaryTool' || act === 'secondTool' || act === 'toss')
           g.gear.use(g, act === 'primaryTool' ? 0 : act === 'secondTool' ? 1 : 2)
         if (act === 'stunt') g.stunt.use(g)
-        if (act === 'aim') this.control.aim = !this.control.aim
-        if (act === 'fire') {
+        if (act === 'aim') this.control.aim = true
+        if (act === 'reload') g.reload()
+        if (act === 'fire' || act === 'leftFire') {
           if (g.shop.grip) {
             g.drop(false, true)
-            this.mobileHold = false
             this.pointers.delete(e.pointerId)
           } else {
             this.updateAim(true)
@@ -145,20 +185,12 @@ export class Input {
         if (act === 'grab') {
           if (g.hook || g.front?.dispatch.isMine(g)) g.grab()
           else if (g.driving) g.recover()
-          else if (this.mobileHold) {
-            g.drop()
-            this.mobileHold = false
-          } else {
-            g.grab()
-            this.mobileHold = !!g.shop.grip
-          }
+          else if (g.shop.grip) g.drop()
+          else g.grab()
         }
         if (act === 'jump' && !g.driving) this.control.jump = true
         if (act === 'split') g.reload()
-        if (act === 'use') {
-          g.interact()
-          this.mobileHold = false
-        }
+        if (act === 'use') g.interact()
         if (act === 'extra' && !g.flying) {
           if (g.front && !g.driving && !g.shop.grip) g.grapple.use(g)
           else if (this.motorAvailable()) g.switchMotor()
@@ -187,14 +219,15 @@ export class Input {
       const p = this.pointers.get(e.pointerId)
       if (!p || !this.active) return
       if (p.action === 'pad') this.stick(e)
-      if (p.action === 'look' || p.action === 'turn') {
+      if (['look', 'turn', 'fire', 'aim'].includes(p.action)) {
+        const dx = e.clientX - p.x, dy = e.clientY - p.y
+        if (!p.dragged && (p.action === 'fire' || p.action === 'aim') && Math.hypot(dx, dy) < 4) return
+        p.dragged = true
         const factor = 2.22 / Math.max(330, Math.min(840, innerHeight))
         const rotating = p.action === 'turn'
-        this.steer(
-          (e.clientX - p.x) * factor * this.sensitivity * (rotating ? 1.9 : 1),
-          (e.clientY - p.y) * factor * this.sensitivity * (rotating ? 1.9 : 1),
-          rotating
-        )
+        const scale = rotating ? 1.9 : this.control.aim ? this.game.weapon.zoom / 71 : 1
+        const speed = factor * this.sensitivity * scale
+        this.steer(dx * speed, dy * speed, rotating)
       }
       p.x = e.clientX
       p.y = e.clientY
@@ -202,6 +235,10 @@ export class Input {
     const release = (e: PointerEvent) => {
       const p = this.pointers.get(e.pointerId)
       if (p?.action === 'pad') this.center()
+      if (p?.action === 'aim') {
+        const tap = e.type === 'pointerup' && !p.dragged && performance.now() - p.started < 250
+        this.control.aim = tap ? !p.wasAiming : p.wasAiming
+      }
       this.pointers.delete(e.pointerId)
       if (e.pointerType === 'mouse') {
         if (e.type === 'pointercancel') {
@@ -212,6 +249,9 @@ export class Input {
     }
     window.addEventListener('pointerup', release)
     window.addEventListener('pointercancel', release)
+    window.addEventListener('lostpointercapture', (e) => {
+      if (this.pointers.has(e.pointerId)) release(e)
+    })
   }
   get locked() {
     return document.pointerLockElement === canvas
@@ -256,21 +296,27 @@ export class Input {
   private track(e: PointerEvent, action: string) {
     const target = e.currentTarget as HTMLElement
     target.setPointerCapture(e.pointerId)
-    this.pointers.set(e.pointerId, { action, x: e.clientX, y: e.clientY })
+    this.pointers.set(e.pointerId, {
+      action, x: e.clientX, y: e.clientY, started: performance.now(), wasAiming: this.control.aim, dragged: false,
+    })
   }
   private stick(e: PointerEvent) {
     const r = el('pad').getBoundingClientRect(),
       radius = r.width * 0.36
     const x = (e.clientX - r.left - r.width * 0.5) / radius,
       y = (e.clientY - r.top - r.height * 0.5) / radius
-    const len = Math.max(1, Math.hypot(x, y))
-    this.pad.x = x / len
-    this.pad.z = -y / len
-    el('thumb').style.transform = 'translate(' + (x / len) * radius + 'px,' + (y / len) * radius + 'px)'
+    const length = Math.hypot(x, y)
+    const scale = clamp((length - 0.12) / 0.88, 0, 1) / Math.max(0.12, length)
+    this.pad.x = x * scale
+    this.pad.z = -y * scale
+    el('thumb').style.transform = 'translate(' + this.pad.x * radius + 'px,' + -this.pad.z * radius + 'px)'
+    el('pad').classList.toggle('sprinting', !this.game.driving && this.pad.z > 0.85)
   }
   private center() {
     this.pad.x = this.pad.z = 0
     el('thumb').style.transform = ''
+    el('pad').style.transform = ''
+    el('pad').classList.remove('sprinting')
   }
   private key(e: KeyboardEvent) {
     const k = e.code
@@ -384,7 +430,7 @@ export class Input {
     this.game.look(dx, dy, rotate)
   }
   private updateAim(shooting: boolean) {
-    const strength = this.touch && (this.has('fire') || this.control.aim) ? this.assist : 0
+    const strength = this.touch && (this.has('fire') || this.has('leftFire') || this.control.aim) ? this.assist : 0
     this.game.aim.update(this.game, shooting, this.control.aim, strength, innerWidth / innerHeight)
   }
   poll() {
@@ -399,11 +445,10 @@ export class Input {
       keys.has('ShiftLeft') ||
       keys.has('ShiftRight') ||
       (this.game.flying && this.has('extra')) ||
-      (!this.game.driving && this.pad.z > 0.91)
+      (!this.game.driving && this.pad.z > 0.85)
     )
-    c.shoot = this.mouse || this.has('fire') || keys.has('Enter')
+    c.shoot = this.mouse || this.has('fire') || this.has('leftFire') || keys.has('Enter')
     c.brake = keys.has('Space') || this.has('jump')
-    if (this.mobileHold && !this.game.shop.grip) this.mobileHold = false
     if (this.has('far')) this.game.shop.reach(0.055)
     if (this.has('near')) this.game.shop.reach(-0.055)
     const turn = key('ArrowRight') - key('ArrowLeft'),
@@ -413,12 +458,13 @@ export class Input {
     return c
   }
   clear() {
+    this.gyro.reset()
     this.game.aim.target = undefined
     this.pressedAt = this.dragFrom = undefined
     this.keys.clear()
     this.pointers.clear()
     this.control = controls()
-    this.mouse = this.mobileHold = false
+    this.mouse = false
     this.center()
   }
   begin() {
@@ -468,6 +514,9 @@ export class Input {
     const reel = !!g.front && !drive && !grip
     const cooldown = Math.max(0, Math.ceil(g.grapple.readyAt - g.time))
     const canSplit = !!grip && grip.rig.parts.length > 1
+    const foot = !drive && !grip && g.player.alive
+    if (!foot && this.touch) this.control.aim = false
+    const canGrab = !!(grip || drive || holding || focus.part || focus.guard)
     const mark = [
       !!grip,
       !!grip?.candidate,
@@ -481,6 +530,9 @@ export class Input {
       !!g.front,
       g.player.alive,
       !!focus.guard,
+      canGrab,
+      this.control.aim,
+      g.reloading > 0,
       canSplit,
       holding,
       cooldown,
@@ -489,7 +541,13 @@ export class Input {
     ].join()
     if (mark === this.touchAction) return
     this.touchAction = mark
-    show('toolsTouch', !!g.front && !drive && !grip && g.player.alive)
+    el('touch').dataset.mode = grip ? 'carry' : drive ? 'drive' : 'foot'
+    show('toolsTouch', !!g.front && foot)
+    for (const id of ['aim', 'leftFire', 'reload']) show(id, foot)
+    show('grab', canGrab)
+    el('aim').classList.toggle('aiming', this.control.aim)
+    el('aim').setAttribute('aria-pressed', String(this.control.aim))
+    el('reload').classList.toggle('loading', g.reloading > 0)
     show('use', !!grip?.candidate || drive || !!focus.seat)
     show('switch', !grip)
     show('split', canSplit)

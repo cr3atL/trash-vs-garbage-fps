@@ -89,11 +89,14 @@ export class Gear {
       part.kind !== 'bin'
     )
       return false
-    if (this.rounds >= this.maxRounds || part.position.distanceToSquared(a.pos) > 2.6 ** 2) return false
+    const scrap = g.garage.scrap < 24
+    if ((!scrap && this.rounds >= this.maxRounds) || part.position.distanceToSquared(a.pos) > 2.6 ** 2) return false
     const amount = Math.min(this.maxRounds - this.rounds, gunFor(this.active).ammo)
     this.rounds += amount
-    this.recycled++
-    g.emit({ type: 'swap', text: '回收空桶 · 弹药 +' + amount, at: part.position })
+    if (amount) this.recycled++
+    if (scrap) g.garage.scrap++
+    const reward = [amount ? '弹药 +' + amount : '', scrap ? '废铁 +1' : ''].filter(Boolean).join(' · ')
+    g.emit({ type: 'swap', text: '回收空桶 · ' + reward, at: part.position })
     return true
   }
   remaining(g: Game, tool: Tool) {
@@ -145,15 +148,18 @@ export class Gear {
     return false
   }
   private place(g: Game, tool: Tool, kind: Kind) {
-    const forwardDir = forward(angle(g.yaw))
     const size = specs[kind].size
     const origin = g.eye
     const rotation = angle(g.yaw)
-    for (const distance of [2.65, 1.86, 3.56]) {
+    // Keep deliberate mine placement on-axis. Try either shoulder for a blocked support device.
+    const locations = [[2.65, 0], [1.86, 0], [3.56, 0]]
+    if (kind !== 'mine') locations.push([2.65, 0.53], [2.65, -0.53], [3.56, 0.82], [3.56, -0.82])
+    for (const [distance, turn] of locations) {
+      const forwardDir = forward(angle(g.yaw + turn))
       const start = origin.clone().addScaledVector(forwardDir, distance)
       if (g.shop.ray(origin, forwardDir, distance, g.player.body)) continue
       const hit = g.shop.ray(start, down, 3.67, g.player.body)
-      if (!hit || hit.normal.y < 0.76) continue
+      if (!hit || hit.normal.y < 0.76 || g.byHandle.has(hit.handle)) continue
       const at = hit.at.addScaledVector(UP, size.y * 0.5 + 0.061)
       const free = !g.shop.world.intersectionWithShape(
         at,

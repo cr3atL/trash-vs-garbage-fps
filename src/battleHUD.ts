@@ -2,6 +2,7 @@ import type { Game, Focus } from './game.ts'
 import type { View } from './view.ts'
 import type { Input } from './input.ts'
 import { colors, RESERVES, TIME_LIMIT, timeText } from './front.ts'
+import { POST_OVERLOAD, POST_WEAR } from './field.ts'
 import type { Machine } from './front.ts'
 import { button, content, el, show } from './input.ts'
 import { tools, crews } from './arsenal.ts'
@@ -52,6 +53,7 @@ export class BattleHUD {
       b.classList.toggle('pressure', s.pressured || s.contested)
       b.classList.toggle('carried', s.moving)
       b.classList.toggle('ordered', s.id === f.order)
+      b.classList.toggle('outpost', !!s.posts.blue && !s.moving)
     }
     const inRange = f.inside
     const task = el('task')
@@ -73,11 +75,18 @@ export class BattleHUD {
     const active = !!inRange && !s.moving
     const progress = active && Math.abs(s.control) < 0.999
     const balance = progress ? '  ' + Math.floor(Math.abs(s.control) * 100) + '%' : ''
-    task.hidden = !g.player.alive || (active && command === '已控制' && !f.focus)
+    task.hidden = !g.player.alive || (active && command === '已控制' && !f.focus && !s.boost)
     task.classList.toggle('capturing', !!progress)
     task.style.setProperty('--amount', Math.abs(s.control) * 100 + '%')
     task.style.setProperty('--tint', s.control < 0 ? colors.red : colors.blue)
-    content(task.querySelector('span')!, command + ' ' + s.key + ' · ' + s.name + balance)
+    const life = s.posts.blue?.health
+    const remaining = s.contested && life ? ' ' + Math.ceil(life / POST_WEAR) + 's' : ''
+    const boost = s.holding ? '  过载 ' + Math.ceil((s.posts[s.holding]?.health ?? 0) / POST_OVERLOAD) + 's'
+      : s.boost > 0 ? '  工事 +' + s.boost + remaining : s.boost < 0 ? '  敌方工事 +' + -s.boost : ''
+    const lead = s.blue - s.red
+    const contest = lead > 0 ? '我方推进' : lead < 0 ? '敌方推进' : '僵持'
+    const label = active && s.contested ? contest + ' ' + s.key : command + ' ' + s.key + ' · ' + s.name
+    content(task.querySelector('span')!, label + balance + boost)
     cacheHTML(
       el('reports'),
       f.reports
@@ -348,7 +357,6 @@ export class BattleHUD {
           el('kitBar'),
           '<b>' + crews[gear.active.role].title + '</b>' + parts.join('') + '<span><kbd>L</kbd>配装</span>'
         )
-      else button('aim').classList.toggle('aiming', input.control.aim)
     }
     const f = g.front!
     const machine = f.vehicle(g.driving ?? focus.seat?.rig)

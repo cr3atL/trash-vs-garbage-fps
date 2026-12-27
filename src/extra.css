@@ -1,6 +1,4 @@
 #touch #stunt {
-  right: calc(var(--x) + 2.52 * var(--size));
-  bottom: calc(var(--y) + 1.15 * var(--size));
   border-color: var(--yellow);
   color: var(--yellow);
 }

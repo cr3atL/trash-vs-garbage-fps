@@ -6,6 +6,8 @@ import type { Kind, Team } from './items.ts'
 import type { Part, Rig } from './workshop.ts'
 import type { Game } from './game.ts'
 import { inRiver } from './port.ts'
+import { moduleKind, wirePost } from './field.ts'
+import type { Kit } from './field.ts'
 
 export const SLOTS = 6, STACK = 8, LIMIT = 24, LIBRARY = 12, FREEZE = 10
 const range = 9
@@ -19,6 +21,10 @@ const item = ({ kind, team, health, serviceLimit, poweredTool }: Item): Item => 
 })
 export function value(kind: Kind) {
   return Math.ceil(specs[kind].mass / 18)
+}
+// Recovering a working component is cheaper than fabricating its electronics.
+const price: Partial<Record<Kind, number>> = {
+  turret: 3, sight: 3, fridge: 4, magnet: 2, camera: 3, spawn: 5, cannon: 4,
 }
 export const stacks = (bag: Item[]) => Array.from(new Set(bag.map((i) => i.kind)))
 function full(bag: Item[], kind: Kind) {
@@ -278,7 +284,7 @@ export class Assembly {
     const pieces = b.pieces.map((p) => {
       const i = bag.findIndex((a) => a.kind === p.kind)
       if (i === -1) {
-        cost += value(p.kind)
+        cost += (this.g.front ? price[p.kind] : undefined) ?? value(p.kind)
         return p
       }
       const used = bag.splice(i, 1)[0]
@@ -292,6 +298,30 @@ export class Assembly {
     if (cost > this.state.scrap) return '废铁不足，还差 ' + (cost - this.state.scrap)
     return this.change({ base: undefined, edited: true, pieces, bag, scrap: this.state.scrap - cost })
   }
+  // Add just the missing parts, keeping the selected chassis and any hand-placed components.
+  previewKit(kit: Kit) {
+    const pieces = this.state.pieces.slice()
+    const start = pieces.length
+    const add = (kind: Kind, face?: number) => {
+      if (pieces.some(p => p.kind === kind || (kind === 'turret' && p.kind === 'cannon'))) return
+      pieces.push(fitting(pieces, { kind }, face).piece)
+    }
+    if (!start) add('barricade')
+    add('engine')
+    add('tag')
+    for (const kind of kit.parts) add(kind, 1)
+    const extra = pieces.slice(start)
+    const quote = this.quote({ name: kit.name, pieces: extra })
+    const error = !extra.length ? '已装配' : pieces.length > LIMIT ? '部件过多'
+      : extra.some(p => p.at.length() > 30) ? '超出拼装范围'
+      : quote.cost > this.state.scrap ? '缺 ' + (quote.cost - this.state.scrap) + ' 废铁' : ''
+    return { ...quote, error, pieces: [...this.state.pieces, ...quote.pieces] }
+  }
+  retrofit(kit: Kit) {
+    if (!this.g.front) return '仅限退货港'
+    const { pieces, bag, cost, error } = this.previewKit(kit)
+    return error || this.change({ pieces, bag, scrap: this.state.scrap - cost, edited: true })
+  }
 
   // Until commit, edits only affect the draft. Validate the entire site before spending anything.
   commit() {
@@ -302,6 +332,7 @@ export class Assembly {
       return '现场已变化，请重新打开'
     const extra = pieces.filter((p) => !p.original)
     const start = pieces[0]?.original
+    const emplacement = !!g.front && !pieces.some(p => isSeat(p.kind)) && !!moduleKind(pieces)
     let landing: Vector3 | undefined
     const yaw = angle(g.yaw)
     let lift = 0
@@ -325,7 +356,7 @@ export class Assembly {
             return '安装位有遮挡，试试换面或挪车'
         }
       } else {
-        landing = landingSite(g, pieces, yaw, taken)
+        landing = landingSite(g, pieces, yaw, taken, emplacement)
         if (!landing) return '附近没有空地，请换个位置'
       }
     }
@@ -368,31 +399,39 @@ export class Assembly {
         permanent(g, rig.seat) && !rig.seat.health) {
       g.front.register(rig.seat, 'blue', rig.seat.kind === 'van' ? 320 : 160, false, true)
     }
-    if (landing && rig) {
+    if (landing && rig && !emplacement) {
       const target = (rig.seat ?? rig.root).position.sub(g.eye)
       g.yaw = heading(target)
       g.pitch = Math.atan2(target.y, Math.hypot(target.x, target.z))
     }
     g.garage.stock = bag
     g.garage.scrap = scrap
+    const post = edited && rig && g.front && wirePost(rig)
     if (edited || taken.length) g.emit({
       type: 'join', at: rig?.position ?? g.eye,
-      text: edited && rig ? '拼装完成 · ' + rig.root.name : '已收入背包',
+      text: post ? '拼装完成 · 停进圈，步兵占点 +1.5' : edited && rig ? '拼装完成 · ' + rig.root.name : '已收入背包',
     })
     return ''
   }
 }
 
-function landingSite(g: Game, parts: Piece[], yaw: Quaternion, taken: Part[]) {
+function landingSite(g: Game, parts: Piece[], yaw: Quaternion, taken: Part[], emplacement: boolean) {
   const box = new Box3()
   for (const p of parts) box.union(bounds(p))
   const mid = box.getCenter(v()), h = box.getSize(v()).multiplyScalar(0.5)
   const radius = Math.hypot(h.x, h.z)
   const shape = new R.Cuboid(h.x + 0.06, h.y, h.z + 0.06)
   const clear = (c: R.Collider) => !taken.includes(g.shop.colliders.get(c.handle)!)
+  // Keep a clear firing lane on leaving the workbench. Prefer the same capture zone as the builder.
+  const turns = emplacement
+    ? [0.95, -0.95, 1.45, -1.45, 0.56, -0.56, 0.32, -0.32, 0, 1.9, -1.9, 2.5, -2.5, Math.PI]
+    : [0, 0.32, -0.32, 0.56, -0.56, 0.95, -0.95, 1.45, -1.45, 1.9, -1.9, 2.5, -2.5, Math.PI]
+  const sector = emplacement && g.front?.sectors.find(s => !s.moving && s.contains(g.player.pos))
+  const engine = parts.find(p => p.kind === 'engine')?.at.clone().applyQuaternion(yaw)
+  let fallback: Vector3 | undefined
   for (const distance of [Math.max(3, radius + 1.2), Math.max(5, radius + 2), 7, 8.5]) {
     if (distance > range || distance < radius + 0.5) continue
-    for (const turn of [0, 0.32, -0.32, 0.56, -0.56, 0.95, -0.95, 1.45, -1.45, 1.9, -1.9, 2.5, -2.5, Math.PI]) {
+    for (const turn of turns) {
       const center = v(0, 0, -distance).applyQuaternion(angle(g.yaw + turn)).add(g.eye)
       if (Math.abs(center.x) + radius > g.bounds.x || Math.abs(center.z) + radius > g.bounds.z ||
           (g.front && inRiver(center.x, center.z, g.front.deck))) continue
@@ -402,8 +441,11 @@ function landingSite(g: Game, parts: Piece[], yaw: Quaternion, taken: Part[]) {
       if (!floor || floor.normal.y < 0.95 || (floor.part && floor.part.kind !== 'deck') ||
           g.byHandle.has(floor.handle)) continue
       center.y = floor.at.y + h.y + 0.07
-      if (!g.shop.world.intersectionWithShape(center, yaw, shape, undefined, undefined, undefined, undefined, clear))
-        return center.sub(mid.clone().applyQuaternion(yaw))
+      if (g.shop.world.intersectionWithShape(center, yaw, shape, undefined, undefined, undefined, undefined, clear)) continue
+      const root = center.sub(mid.clone().applyQuaternion(yaw))
+      if (!sector || !engine || sector.contains(root.clone().add(engine))) return root
+      fallback ??= root
     }
   }
+  return fallback
 }

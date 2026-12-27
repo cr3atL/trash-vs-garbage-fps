@@ -19,7 +19,7 @@ export class DeveloperPanel {
   private unlocked = false
   private rows: { key: keyof Flags; box: HTMLInputElement; label: string; width: number }[]
 
-  constructor(flags: Flags) {
+  constructor(flags: Flags, tuning: Game['aim']['settings']) {
     this.flags = flags
     const metrics = document.createElement('canvas').getContext('2d')!
     metrics.font = 'bold 15px Arial'
@@ -33,6 +33,35 @@ export class DeveloperPanel {
       return { key, box, label, width: metrics.measureText(label).width }
     }).sort((a, b) => b.width - a.width)
 
+    const speed = el('aimSpeed') as HTMLInputElement
+    const range = el('aimRange') as HTMLInputElement
+    const sync = () => {
+      tuning.speed = speed.valueAsNumber
+      tuning.range = range.valueAsNumber
+      el('speedValue').textContent = speed.value + '%'
+      el('rangeValue').textContent = range.value + '%'
+      el('aimCircle').style.width = range.value + 'vmin'
+    }
+    speed.oninput = range.oninput = sync
+    speed.value = String(tuning.speed)
+    range.value = String(tuning.range)
+    sync()
+    button('tuneAim').onclick = () => {
+      show('devOptions', false)
+      show('devAim', true)
+      el('devTitle').textContent = '智能跟瞄'
+      speed.focus()
+    }
+    button('aimDefaults').onclick = () => {
+      speed.value = speed.defaultValue
+      range.value = range.defaultValue
+      if (flags.circle) (el('dev-circle') as HTMLInputElement).click()
+      sync()
+    }
+    button('aimBack').onclick = () => {
+      this.open()
+      button('tuneAim').focus()
+    }
     this.password.oninput = () => show('devError', false)
     el('devGate').onsubmit = async (e) => {
       e.preventDefault()
@@ -64,6 +93,8 @@ export class DeveloperPanel {
 
   open() {
     this.close()
+    el('devTitle').textContent = '开发者模式'
+    show('devAim', false)
     show('devGate', !this.unlocked)
     show('devOptions', this.unlocked)
     button('openDeveloper').classList.toggle('unlocked', this.unlocked)
@@ -84,5 +115,6 @@ export class DeveloperPanel {
     el('hud').style.setProperty('--dev-rows', String(active.length))
     list.hidden = !active.length
     show('esp', this.flags.esp)
+    if (!this.flags.circle) show('aimCircle', false)
   }
 }

@@ -19,6 +19,7 @@ import { Grapple } from './grapple.ts'
 import { Stunt } from './stunt.ts'
 import { BotAim } from './botAim.ts'
 import { PlayerAim } from './aim.ts'
+import { wirePost } from './field.ts'
 import { recipe, Surplus } from './surplus.ts'
 import { FREEZE, Garage } from './fabrication.ts'
 export { weapons }
@@ -139,7 +140,7 @@ type Shell = {
 }
 export type Focus = { hit?: RayHit; part?: Part; seat?: Part; guard?: Fighter; distance: number }
 export class Game {
-  dev = { aimbot: false, esp: false, god: false, ammo: false, instant: false, freeze: false }
+  dev = { aimbot: false, circle: false, esp: false, god: false, ammo: false, instant: false, freeze: false }
   aim = new PlayerAim()
   shop = new Workshop()
   garage = new Garage()
@@ -436,7 +437,9 @@ export class Game {
     if (combo) {
       this.assembled++
       const built = this.front && recipe(g.selected.rig)
-      this.emit({ type: 'join', text: built ? '拼装成功 · ' + built : combo[0] + '  +  ' + combo[1] })
+      const post = this.front && wirePost(g.selected.rig)
+      this.emit({ type: 'join', text: post ? '工事就绪 · 停进圈，步兵占点 +1.5'
+        : built ? '拼装成功 · ' + built : combo[0] + '  +  ' + combo[1] })
     } else if (toss) this.emit({ type: 'throw' })
     this.cooldown = Math.max(this.cooldown, 0.16)
   }
@@ -796,7 +799,7 @@ export class Game {
       this.hitObject(p, damage, attacker)
     }
   }
-  private hitObject(p: Part, damage: number, attacker?: Fighter) {
+  hitObject(p: Part, damage: number, attacker?: Fighter) {
     if (!p.health || !this.shop.parts.has(p.id)) return
     if (p.kind === 'guard' && attacker?.team === p.rig.team) return
     const before = p.health

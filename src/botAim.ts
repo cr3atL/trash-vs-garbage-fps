@@ -38,6 +38,7 @@ export class BotAim {
       }
     }
     for (const p of g.gear.placed) if (['spawn', 'camera', 'fridge'].includes(p.part.kind)) known(p.part)
+    for (const p of g.front!.works.targets) if (g.shop.parts.has(p.id)) known(p)
   }
   // Dismantling a device is a side job for a single nearby opponent, never an order to the whole team.
   findDevice(g: Game, a: Fighter, score: number) {

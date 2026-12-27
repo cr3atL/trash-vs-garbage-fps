@@ -436,7 +436,7 @@ h1 em:before {
   color: var(--yellow);
 }
 body[data-mode='play'] #guideBtn,
-body[data-mode='play'] #full,
+body:not(.touch)[data-mode='play'] #full,
 body[data-mode='lobby'] #pause {
   display: none;
 }
@@ -968,9 +968,9 @@ kbd {
 }
 #touch {
   pointer-events: none;
-  --size: clamp(47px, 12vmin, 78px);
-  --y: calc(6px + var(--safeB));
-  --x: calc(8px + var(--safeR));
+  --size: clamp(41px, min(13vmin, 7.4vw), 72px);
+  --y: calc(9px + var(--safeB));
+  --x: calc(6px + var(--safeR));
 }
 #touch button,
 #pad {
@@ -1013,45 +1013,11 @@ kbd {
   height: calc(var(--size) * 1.45);
   width: calc(var(--size) * 1.45);
   bottom: var(--y);
-  right: var(--x);
+  right: calc(var(--x) + 1.17 * var(--size));
   background: #ffdc27e8;
   color: #171814;
   font-size: clamp(21px, 4vmin, 29px);
   border-color: #fffb;
-}
-#jump {
-  right: calc(var(--x) + 0.06 * var(--size));
-  bottom: calc(var(--y) + 1.59 * var(--size));
-}
-#use {
-  right: calc(var(--x) + 1.28 * var(--size));
-  bottom: calc(var(--y) + 1.4 * var(--size));
-  color: var(--yellow);
-}
-#grab {
-  right: calc(var(--x) + 1.62 * var(--size));
-  bottom: var(--y);
-}
-#switch,
-#turn {
-  right: calc(var(--x) + 2.73 * var(--size));
-  bottom: var(--y);
-}
-#near {
-  right: calc(var(--x) + 2.52 * var(--size));
-  bottom: calc(var(--y) + 1.15 * var(--size));
-}
-#far {
-  right: calc(var(--x) + 2.44 * var(--size));
-  bottom: calc(var(--y) + 2.27 * var(--size));
-}
-#extra {
-  left: calc(var(--safeL) + var(--size) * 2.35);
-  bottom: var(--y);
-}
-#split {
-  left: calc(var(--safeL) + var(--size) * 2.35);
-  bottom: calc(var(--y) + var(--size) * 1.13);
 }
 body.touch .mobile {
   display: block !important;
@@ -1335,14 +1301,6 @@ body.touch #prompt {
   body.touch #tooltip {
     bottom: calc(42px + var(--safeB) + 3.42 * clamp(46px, 12.7vmin, 72px));
     max-width: 87%;
-  }
-  #extra {
-    bottom: calc(var(--y) + 2.42 * var(--size));
-    left: var(--safeL);
-  }
-  #split {
-    bottom: calc(var(--y) + 2.42 * var(--size));
-    left: calc(var(--safeL) + var(--size) * 1.12);
   }
   .helpGrid {
     grid-template-columns: 1fr;

@@ -13,6 +13,7 @@
     <link rel="stylesheet" href="./src/extra.css" />
     <link rel="stylesheet" href="./src/garage.css" />
     <link rel="stylesheet" href="./src/developer.css" />
+    <link rel="stylesheet" href="./src/mobile.css" />
     <title>垃圾 VS 垃圾 · 退货港</title>
   </head>
   <body data-mode="loading">
@@ -52,8 +53,10 @@
         <button id="full" title="全屏" aria-label="全屏"><i data-icon="full"></i></button>
         <button id="pause" title="暂停 (Esc)" aria-label="暂停"><i data-icon="pause"></i></button>
       </nav>
+      <div id="fullNotice" role="status" hidden></div>
       <section id="hud" hidden aria-label="战况">
         <canvas id="esp" aria-hidden="true" hidden></canvas>
+        <div id="aimCircle" aria-hidden="true" hidden></div>
         <ul id="arrayList" aria-label="已开启的开发者功能" hidden></ul>
         <button id="garageBtn" aria-label="时停拼装 (X)" aria-haspopup="dialog">
           <i data-icon="tools"></i><kbd class="desktop">X</kbd><span>拼装</span>
@@ -127,7 +130,10 @@
         <div id="down" hidden></div>
       </section>
       <div id="touch" hidden>
-        <div id="pad"><span id="thumb"></span></div>
+        <div id="pad" aria-label="移动摇杆"><span id="thumb"></span><i data-icon="sprint"></i></div>
+        <button id="leftFire" aria-label="左侧开火"><i data-icon="fire"></i></button>
+        <button id="aim" aria-label="瞄准"><i data-icon="crosshair"></i></button>
+        <button id="reload" aria-label="换弹"><i data-icon="reload"></i></button>
         <button id="use">上车</button>
         <button id="switch" aria-label="切换武器"><i data-icon="swap"></i></button>
         <button id="jump">跳跃</button>
@@ -143,7 +149,6 @@
           <button id="primaryTool" aria-label="使用兵种装备"></button>
           <button id="secondTool" aria-label="使用自选工具"></button>
           <button id="toss" aria-label="投掷"></button>
-          <button id="aim" aria-label="瞄准"><i data-icon="crosshair"></i></button>
         </div>
       </div>
       <div id="garage" class="overlay" hidden>
@@ -176,6 +181,7 @@
             </div>
             <div id="stores">
               <nav aria-label="材料与图纸">
+                <button id="fieldTab" hidden>战地</button>
                 <button id="stockTab">背包</button>
                 <button id="nearTab">附近</button>
                 <button id="printsTab">蓝图</button>
@@ -270,8 +276,18 @@
           <label id="assistRow"><span>触屏辅助瞄准 <output for="assist" id="assistValue"></output></span>
             <input type="range" min="0" max="100" step="5" value="50" id="assist" aria-label="触屏辅助瞄准" />
           </label>
-          <label>省电画质 <input type="checkbox" id="low" /></label>
-          <div class="twin"><button id="openDeveloper" aria-haspopup="dialog">开发者模式</button></div>
+          <div class="twin"><label>省电画质 <input type="checkbox" id="low" /></label><label>声音 <input type="checkbox" id="pauseSound" /></label></div>
+          <div class="twin"><button id="openDeveloper" aria-haspopup="dialog">开发者模式</button><button id="fullPause">全屏</button></div>
+          <div id="gyroMode" role="group" aria-label="陀螺仪">
+            <span>陀螺仪</span>
+            <button data-gyro="off" aria-pressed="true">关闭</button>
+            <button data-gyro="ads" aria-pressed="false">仅开镜</button>
+            <button data-gyro="always" aria-pressed="false">常开</button>
+          </div>
+          <label id="gyroRow"><span>陀螺仪灵敏度 <output for="gyroSpeed" id="gyroValue"></output></span>
+            <input type="range" min="10" max="300" step="5" value="100" id="gyroSpeed" aria-label="陀螺仪灵敏度" />
+          </label>
+          <div id="gyroError" role="alert" hidden></div>
         </section>
       </div>
       <div id="developer" class="overlay" hidden>
@@ -285,13 +301,24 @@
             <button id="devUnlock" class="action primary">解锁</button>
           </form>
           <div id="devOptions" hidden>
-            <label><b>Aimbot</b><span>智能跟瞄</span><input type="checkbox" id="dev-aimbot" /></label>
+            <div class="aimEntry">
+              <label><b>Aimbot</b><input type="checkbox" id="dev-aimbot" aria-label="Aimbot 智能跟瞄" /></label>
+              <button type="button" id="tuneAim" aria-label="调节智能跟瞄">调节 ›</button>
+            </div>
             <label><b>ESP</b><span>骨骼 · <i>露出</i> / <i>遮挡</i></span><input type="checkbox" id="dev-esp" /></label>
             <label><b>God Mode</b><span>玩家无敌</span><input type="checkbox" id="dev-god" /></label>
             <label><b>Infinite Ammo</b><span>无限弹药</span><input type="checkbox" id="dev-ammo" /></label>
             <label><b>No Cooldown</b><span>兵种技能免冷却</span><input type="checkbox" id="dev-instant" /></label>
             <label><b>Time Stop</b><span>拼装不限时</span><input type="checkbox" id="dev-freeze" /></label>
             <div class="twin"><button id="devLock">全部关闭并锁定</button></div>
+          </div>
+          <div id="devAim" hidden>
+            <label>跟瞄速度 <output id="speedValue" for="aimSpeed"></output>
+              <input id="aimSpeed" type="range" min="25" max="200" step="5" value="100" aria-label="跟瞄速度" /></label>
+            <label>瞄准范围 <output id="rangeValue" for="aimRange"></output>
+              <input id="aimRange" type="range" min="5" max="100" value="68" aria-label="瞄准范围" /></label>
+            <label><b>Aim Circle</b><span>显示范围圈</span><input id="dev-circle" type="checkbox" /></label>
+            <div class="twin"><button id="aimDefaults">恢复默认</button><button id="aimBack">返回</button></div>
           </div>
         </section>
       </div>
@@ -310,7 +337,8 @@
           <h2 id="manualTitle">操作说明</h2>
           <div class="scroll">
             <h3>时停拼装</h3>
-            <p>步行按 X 或点「拼装」。点零件自动安装，拖到模型上可选安装面。按 Z 回收散件。存为蓝图后可跨局制造，优先用背包材料，缺件扣废铁。按住 E 仍可自由拆装。</p>
+            <p>步行按 X 或点「拼装」。给车加装哨戒、补给或铁幕，或点「新建」造路障。停进圈并下车，己方步兵占点力量 +1.5，不叠加。工事协助夺点扣敌 12 兵力，每方每点一次。双方争夺时发动机磨损，防守失利时过载拖延。工程兵可抢修。</p>
+            <p>点零件自动安装，拖到模型上可选安装面。按 Z 回收散件。存为蓝图后可跨局制造，优先用背包材料，缺件扣废铁。按住 E 仍可自由拆装。</p>
             <p>基地、安全据点和试验场不限时。前线最多时停 10 秒，行动 2 秒恢复 1 秒。到时确认或取消再返回战场。</p>
             <h3>退货港 · 征服</h3>
             <p>
@@ -322,7 +350,7 @@
               指挥小队、选择部署点。还可以选侦察兵的打卡机，或附近没有敌人的拼单营业厅。签收台可以搬，西桥可以拆，公厕边的复活机也可以扛走。
             </p>
             <p>在「兵种配装」选主武器，点「装上」试用改件。部署出发或返回战场时保存配装。</p>
-            <p>路过战斗留下的空桶可回收主武器弹药。基地、安全据点和爱心冰箱也能补给。副武器备弹不限。</p>
+            <p>靠近战斗留下的空桶可回收弹药和废铁。基地、安全据点和爱心冰箱也能补给。副武器备弹不限。</p>
             <p>
               车上按 Q
               或点「退货」，短暂弹回两枚来袭炮弹，还能震飞散件和金袋。老板椅上这招变成「弹射」，把自己射到空中。
@@ -390,7 +418,10 @@
                   调整远近。看到绿框后点「装上」。整件搬起时可点「拆出」单独拿走抓住的部件。
                 </p>
                 <p>
-                  「开火」可长按，拿着东西时能扔。靠近车点「上车」，左摇杆驾驶。点弹药数换弹。飞天浴缸松开升降键即可悬停，靠近物件点「吊起」再投掷。
+                  左摇杆前推到底冲刺。右侧开火键按住可拖动跟枪，也可用左侧开火键配合右手瞄准。轻点准镜切换开镜，长按松手收镜。点环形箭头或弹药数换弹。暂停可开启陀螺仪。
+                </p>
+                <p>
+                  靠近车点「上车」，左摇杆驾驶。飞天浴缸松开升降键即可悬停，靠近物件点「吊起」再投掷。
                 </p>
               </div>
             </div>

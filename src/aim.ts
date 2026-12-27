@@ -31,6 +31,8 @@ function aimPoint(g: Game, a: Fighter, eye: Vector3, pos: Vector3) {
 
 // Both modes steer the camera. Shots still use the weapon's own trace, recoil and cooldown.
 export class PlayerAim {
+  settings = { speed: 100, range: 68 }
+  cameraFov?: number
   target?: Fighter
   private yieldUntil = 0
   private tracking = 0
@@ -48,8 +50,10 @@ export class PlayerAim {
       return
 
     const eye = g.eye, forward = g.direction
-    const fov = ads ? g.weapon.zoom : 71
-    const cone = Math.atan(Math.tan(fov * Math.PI / 360) * Math.min(aspect, 1) * (smart ? 0.68 : 0.19))
+    // Match a circle measured as a fraction of the shorter screen axis, even during scope transitions.
+    const fov = this.cameraFov ?? (ads ? g.weapon.zoom : 71)
+    const fraction = smart ? this.settings.range / 100 : 0.19
+    const cone = Math.atan(Math.tan(fov * Math.PI / 360) * Math.min(aspect, 1) * fraction)
     const cutoff = Math.cos(cone)
     let best = Infinity, yaw = 0, pitch = 0
     for (const a of g.actors) {
@@ -60,13 +64,16 @@ export class PlayerAim {
       if (distance < 0.01 || distance > g.weapon.range) continue
       ray.divideScalar(distance)
       const dot = ray.dot(forward)
-      if (dot < cutoff) continue
+      if (dot < cutoff && (!smart || dot < Math.cos(cone + Math.atan2(0.98, distance)))) continue
       // Prefer the current target until a different one is clearly closer to the reticle.
-      const score = (1 - dot) * (a === last ? 0.65 : 1)
-      if (score >= best) continue
+      const bias = a === last ? 0.65 : 1
+      if (!smart && (1 - dot) * bias >= best) continue
       const point = aimPoint(g, a, eye, pos)
       if (!point) continue
       ray.copy(point).sub(eye).normalize()
+      const alignment = ray.dot(forward)
+      const score = (1 - alignment) * bias
+      if (alignment < cutoff || score >= best) continue
       if (g.gun === 1 && smart) {
         // Compensate for the soda launcher's upward kick and ballistic drop.
         let flight = distance / 32
@@ -87,8 +94,9 @@ export class PlayerAim {
     const dx = Math.atan2(Math.sin(delta), Math.cos(delta)), dy = g.pitch - pitch
     this.tracking = last === this.target ? Math.min(1, this.tracking + STEP * 10) : 0.2
     const error = Math.hypot(dx, dy)
+    const speed = this.settings.speed / 100
     const pull = smart
-      ? this.tracking * Math.min(0.31, (3.4 * STEP) / error)
+      ? this.tracking * Math.min(1 - 0.69 ** speed, (3.4 * STEP * speed) / error)
       : clamp(touchStrength, 0, 1) * Math.min(0.24, (1.8 * STEP) / error)
     g.look(dx * pull, dy * pull)
   }

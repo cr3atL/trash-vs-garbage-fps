@@ -5,6 +5,7 @@ import { fly } from './flight.ts'
 import type { Team } from './items.ts'
 import type { Part, Rig } from './workshop.ts'
 import { drivePhysics } from './workshop.ts'
+import { FieldWorks } from './field.ts'
 import { upright } from './lot.ts'
 import { BANK, HQ, PORT, positions } from './port.ts'
 import type { PortSite } from './port.ts'
@@ -47,6 +48,9 @@ export function spawnLine(index: number, team: Team) {
   return v(x * side(team), 1.1, z * side(team))
 }
 export class Sector {
+  posts: Partial<Record<Team, Part>> = {}
+  boost = 0
+  holding?: Team
   id: number
   key: string
   name: string
@@ -112,6 +116,7 @@ export const timeText = (t: number) =>
   Math.floor(Math.max(0, t) / 60) + ':' + String(Math.floor(Math.max(0, t)) % 60).padStart(2, '0')
 
 export class Front {
+  works = new FieldWorks()
   site: PortSite
   sectors: Sector[]
   reserves = { blue: RESERVES, red: RESERVES }
@@ -257,6 +262,9 @@ export class Front {
       else if (!s.owner) rank -= 24
       else rank -= 3
       if (defense && s.id === goal && id % 8 === 0) rank -= 68
+      // One nearby pair can man a post. Explicit player orders still take priority.
+      if (!car && id % 8 === 3 && s.posts[team] && !s.moving && distance < 64 &&
+          (team !== 'blue' || !this.focus) && (!defense || s.pressured)) rank -= 61
       if (s.id === enemyBank && !defense && raid) rank -= 118
       if (s.id === 4 - enemyBank && s.pressured && lane === 0) rank -= 73
       if (team === 'blue' && lane === 3 && this.focus?.id === s.id) rank -= 205
@@ -418,6 +426,7 @@ export class Front {
         weight: a === g.player && !this.dispatch.isMine(g) ? (g.gear.active.role === 0 ? 2.5 : 1.75) : 1,
       })
     }
+    const infantry = participants.length
     if (g.controlled && g.driving?.team)
       participants.push({ pos: own, team: g.driving.team, weight: this.dispatch.isMine(g) ? 1.75 : 2.5 })
     for (const m of this.machines) {
@@ -431,6 +440,7 @@ export class Front {
       )
         participants.push({ pos: m.seat.position, team: m.team, weight: 1.75 })
     }
+    this.works.scan(g, this.sectors)
     for (const s of this.sectors) {
       const at = s.point
       s.moving =
@@ -442,16 +452,19 @@ export class Front {
       if (s.contains(own) && g.player.alive) this.inside = s
       s.blue = 0
       s.red = 0
-      for (const p of participants) {
+      const foot = { blue: false, red: false }
+      for (const [i, p] of participants.entries()) {
         if (Math.abs(p.pos.y - at.y) > 4.1 || (p.pos.x - at.x) ** 2 + (p.pos.z - at.z) ** 2 > s.radius ** 2)
           continue
         s[p.team] += p.weight
+        if (i < infantry) foot[p.team] = true
       }
+      this.works.contest(g, s, foot, dt)
       const prev = s.owner
       const advantage = s.blue - s.red
       if (!s.moving) {
         if (advantage) {
-          const speed = Math.min(1.95, 0.72 + Math.abs(advantage) * 0.26)
+          const speed = Math.min(1.95, 0.72 + Math.abs(advantage) * 0.26) / (s.holding ? 3 : 1)
           s.control = clamp(s.control + (Math.sign(advantage) * speed * dt) / 8, -1, 1)
         } else if (!s.blue && !s.red) {
           const back = (s.owner ? side(s.owner) : 0) - s.control
@@ -463,11 +476,14 @@ export class Front {
       if (s.owner && !s.moving) this.held[s.owner]++
       if (prev !== s.owner) {
         const tint = s.owner ?? (prev === 'blue' ? 'red' : 'blue')
-        const text = (s.owner ? TEAM_NAME[s.owner] + '占领 ' : s.title + ' 已失守') + (s.owner ? s.title : '')
+        const loss = s.owner ? this.works.secure(s, s.owner, this.reserves) : 0
+        const bonus = loss ? ' · 工事扣敌 ' + Math.ceil(loss) : ''
+        const text = s.owner ? TEAM_NAME[s.owner] + '占领 ' + s.title + bonus : s.title + ' 已失守'
         this.report(g, text, tint)
         if (s.owner && this.inside === s) {
           if (s.owner === 'blue') this.secured++
-          g.emit({ type: 'join', text: (s.owner === 'blue' ? '已占领 ' : '失去 ') + s.title })
+          g.emit({ type: 'join', text: (s.owner === 'blue' ? '已占领 ' : '失去 ') + s.title +
+            (loss ? (s.owner === 'blue' ? ' · 敌军 −' : ' · 我方 −') + Math.ceil(loss) : '') })
         }
         if (this.focus === s && s.owner === 'blue') this.focus = undefined
       }

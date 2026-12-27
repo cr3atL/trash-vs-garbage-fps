@@ -201,6 +201,31 @@ body.touch #garageBtn {
   height: max(32px, calc(var(--unit) * 0.8));
 }
 #materialList p {grid-column: 1/-1; color: #c9d1c1; text-align: center}
+#materialList[data-tab=field] {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: repeat(3, minmax(58px, 1fr));
+  align-content: start;
+}
+#materialList button[data-kit] {
+  display: grid;
+  grid-template-columns: 31% minmax(0, 1fr) auto;
+  grid-template-rows: 1fr 1fr;
+  text-align: left;
+  gap: 0 0.45em;
+  height: 100%;
+  padding: 0.1em 0.6em 0.1em 0.22em;
+  touch-action: pan-y;
+}
+#materialList [data-kit] canvas {grid-row: 1/3; width: 100%; height: 100%; object-fit: contain; min-height: 0}
+#materialList [data-kit] b {font-size: 1.13em; font-weight: normal; align-self: end}
+#materialList [data-kit] small {color: #d2dbc9; grid-area: 2/2; align-self: start}
+#materialList [data-kit] span {grid-area: 1/3/3/4; color: var(--yellow); font-size: 0.89em}
+@media (max-width: 559px) and (orientation: portrait) {
+  #materialList[data-tab=field] {grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: minmax(106px, 1fr)}
+  #materialList button[data-kit] {display: flex; flex-direction: column; gap: 0.12em; padding: 0.2em}
+  #materialList [data-kit] :is(b,small) {align-self: center}
+  #materialList [data-kit] canvas {height: 42%}
+}
 #materialList[data-tab=prints] {grid-template-columns: minmax(0, 1fr)}
 #materialList[data-tab=prints] article {grid-template-columns: minmax(0, 1fr) auto}
 #materialList[data-tab=prints] article button:first-child {
