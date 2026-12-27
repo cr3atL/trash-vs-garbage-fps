@@ -26,6 +26,7 @@ import {
   Rotate3D,
 } from 'lucide'
 import { GaragePanel } from './garage.ts'
+import { DeveloperPanel } from './developer.ts'
 import { Game } from './game.ts'
 import { Deployment } from './deployment.ts'
 import { Market } from './market.ts'
@@ -40,6 +41,7 @@ import fontLicense from '../assets/Smiley-LICENSE.txt?raw'
 import threeLicense from '../node_modules/three/LICENSE?raw'
 import rapierLicense from '../node_modules/@dimforge/rapier3d-compat/LICENSE?raw'
 import iconsLicense from '../node_modules/lucide/LICENSE?raw'
+import hashesLicense from '../node_modules/@noble/hashes/LICENSE?raw'
 
 const icons = {
   book: BookOpen,
@@ -83,6 +85,7 @@ for (const [title, license] of Object.entries({
   Lucide: iconsLicense,
   'Three.js': threeLicense,
   'Rapier 3D': rapierLicense,
+  '@noble/hashes': hashesLicense,
 })) {
   const section = document.createElement('details'),
     summary = document.createElement('summary'),
@@ -131,6 +134,8 @@ async function start() {
   const view = new View(canvas)
   await Promise.all([view.load(), R.init()])
   let game = new Game('port')
+  const flags = game.dev
+  const developer = new DeveloperPanel(flags)
   let choices = restoreChoices(read('kits'))
   const station = new Deployment()
   const input = new Input(game),
@@ -144,6 +149,19 @@ async function start() {
   }
   sound.enabled = read('muted') !== 'yes'
   sensitivity.value = read('speed') ?? '100'
+  const assist = el('assist') as HTMLInputElement
+  assist.value = read('assist') ?? '50'
+  function setAssist() {
+    input.assist = assist.valueAsNumber / 100
+    const value = input.assist ? assist.value + '%' : '关'
+    content(el('assistValue'), value)
+    assist.setAttribute('aria-valuetext', value)
+  }
+  setAssist()
+  assist.oninput = () => {
+    setAssist()
+    save('assist', assist.value)
+  }
   quality.checked = read('low') === 'yes'
   updateSettings()
   sensitivity.oninput = () => {
@@ -171,7 +189,8 @@ async function start() {
   let state: 'lobby' | 'play' | 'paused' | 'result' | 'tactics' | 'market' | 'garage' = 'lobby'
   let garage: GaragePanel | undefined
   let beforeMap: 'lobby' | 'play' | 'paused' = 'lobby'
-  let overlay: 'manual' | 'credits' | undefined
+  type Overlay = 'manual' | 'credits' | 'developer'
+  let overlay: Overlay | undefined
   let guideReturn = false
   let time = performance.now(),
     carry = 0
@@ -284,6 +303,7 @@ async function start() {
     view.clear()
     game.free()
     game = new Game(port ? 'port' : 'yard')
+    game.dev = flags
     input.game = game
     hook()
   }
@@ -299,18 +319,26 @@ async function start() {
     display('lobby')
     redraw()
   }
-  function dialog(page: 'manual' | 'credits') {
+  function dialog(page: Overlay) {
     guideReturn = state === 'play'
     if (guideReturn) display('paused')
     overlay = page
     show(page, true)
-    el(page).querySelector<HTMLButtonElement>('.close')?.focus()
+    if (page === 'developer') {
+      show('paused', false)
+      developer.open()
+    } else el(page).querySelector<HTMLButtonElement>('.close')?.focus()
   }
   function closeDialog() {
     if (!overlay) return
+    const dev = overlay === 'developer'
     show(overlay, false)
     overlay = undefined
-    if (guideReturn) display('play')
+    if (dev) {
+      developer.close()
+      show('paused', true)
+      button('openDeveloper').focus()
+    } else if (guideReturn) display('play')
     else if (state === 'paused') button('helpPause').focus()
     else button('deploy').focus()
   }
@@ -345,7 +373,7 @@ async function start() {
     if (state !== 'play') return
     const why = game.garage.blocked(game)
     if (why) return game.notice(why)
-    if (game.front && !game.gear.atSupply(game) && game.garage.charge < 1)
+    if (!game.garage.unlimited(game) && game.garage.charge < 1)
       return game.notice('时停恢复中 · 每 2 秒恢复 1 秒')
     const focus = game.focus()
     const target = game.shop.grip?.rig ?? (focus.part ?? focus.seat)?.rig
@@ -398,8 +426,9 @@ async function start() {
   button('sound').onclick = mute
   button('guideBtn').onclick = button('helpPause').onclick = () => dialog('manual')
   button('creditsBtn').onclick = () => dialog('credits')
+  button('openDeveloper').onclick = () => dialog('developer')
   for (const e of document.querySelectorAll<HTMLButtonElement>('[data-close]')) e.onclick = closeDialog
-  for (const id of ['manual', 'credits'])
+  for (const id of ['manual', 'credits', 'developer'])
     el(id).onclick = (e) => {
       if (e.target === el(id)) closeDialog()
     }

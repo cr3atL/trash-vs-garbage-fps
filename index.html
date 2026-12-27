@@ -12,6 +12,7 @@
     <link rel="stylesheet" href="./src/battle.css" />
     <link rel="stylesheet" href="./src/extra.css" />
     <link rel="stylesheet" href="./src/garage.css" />
+    <link rel="stylesheet" href="./src/developer.css" />
     <title>垃圾 VS 垃圾 · 退货港</title>
   </head>
   <body data-mode="loading">
@@ -52,6 +53,8 @@
         <button id="pause" title="暂停 (Esc)" aria-label="暂停"><i data-icon="pause"></i></button>
       </nav>
       <section id="hud" hidden aria-label="战况">
+        <canvas id="esp" aria-hidden="true" hidden></canvas>
+        <ul id="arrayList" aria-label="已开启的开发者功能" hidden></ul>
         <button id="garageBtn" aria-label="时停拼装 (X)" aria-haspopup="dialog">
           <i data-icon="tools"></i><kbd class="desktop">X</kbd><span>拼装</span>
         </button>
@@ -264,7 +267,32 @@
           <div class="twin"><button id="helpPause">操作说明</button><button id="rescue">脱困</button></div>
           <div class="twin"><button id="reset">重置场地</button><button id="home">返回首页</button></div>
           <label>视角灵敏度 <input type="range" min="35" max="205" value="100" id="sensitivity" /></label>
+          <label id="assistRow"><span>触屏辅助瞄准 <output for="assist" id="assistValue"></output></span>
+            <input type="range" min="0" max="100" step="5" value="50" id="assist" aria-label="触屏辅助瞄准" />
+          </label>
           <label>省电画质 <input type="checkbox" id="low" /></label>
+          <div class="twin"><button id="openDeveloper" aria-haspopup="dialog">开发者模式</button></div>
+        </section>
+      </div>
+      <div id="developer" class="overlay" hidden>
+        <section class="sheet" role="dialog" aria-modal="true" aria-labelledby="devTitle">
+          <button class="close" data-close aria-label="关闭开发者模式面板"><i data-icon="close"></i></button>
+          <h2 id="devTitle">开发者模式</h2>
+          <form id="devGate" autocomplete="off">
+            <input id="devPassword" aria-label="开发者密码" type="password" placeholder="输入密码"
+              autocomplete="off" maxlength="64" required enterkeyhint="go" />
+            <div id="devError" role="alert" hidden>密码错误</div>
+            <button id="devUnlock" class="action primary">解锁</button>
+          </form>
+          <div id="devOptions" hidden>
+            <label><b>Aimbot</b><span>智能跟瞄</span><input type="checkbox" id="dev-aimbot" /></label>
+            <label><b>ESP</b><span>骨骼 · <i>露出</i> / <i>遮挡</i></span><input type="checkbox" id="dev-esp" /></label>
+            <label><b>God Mode</b><span>玩家无敌</span><input type="checkbox" id="dev-god" /></label>
+            <label><b>Infinite Ammo</b><span>无限弹药</span><input type="checkbox" id="dev-ammo" /></label>
+            <label><b>No Cooldown</b><span>兵种技能免冷却</span><input type="checkbox" id="dev-instant" /></label>
+            <label><b>Time Stop</b><span>拼装不限时</span><input type="checkbox" id="dev-freeze" /></label>
+            <div class="twin"><button id="devLock">全部关闭并锁定</button></div>
+          </div>
         </section>
       </div>
       <div id="result" class="overlay" hidden>

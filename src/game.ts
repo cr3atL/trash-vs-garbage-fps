@@ -18,6 +18,7 @@ import { Gear } from './gear.ts'
 import { Grapple } from './grapple.ts'
 import { Stunt } from './stunt.ts'
 import { BotAim } from './botAim.ts'
+import { PlayerAim } from './aim.ts'
 import { recipe, Surplus } from './surplus.ts'
 import { FREEZE, Garage } from './fabrication.ts'
 export { weapons }
@@ -138,6 +139,8 @@ type Shell = {
 }
 export type Focus = { hit?: RayHit; part?: Part; seat?: Part; guard?: Fighter; distance: number }
 export class Game {
+  dev = { aimbot: false, esp: false, god: false, ammo: false, instant: false, freeze: false }
+  aim = new PlayerAim()
   shop = new Workshop()
   garage = new Garage()
   gear = new Gear()
@@ -282,7 +285,7 @@ export class Game {
     return gunFor(this.gear.active, this.gun)
   }
   get limited() {
-    return !!this.front && this.gear.active.primary === this.gun
+    return !this.dev.ammo && !!this.front && this.gear.active.primary === this.gun
   }
   get reserveAmmo() {
     return this.limited ? this.gear.rounds : Infinity
@@ -575,7 +578,7 @@ export class Game {
       this.splitGrip()
       return
     }
-    if (this.reloading > 0 || this.clips[this.gun] >= this.weapon.ammo) return
+    if (this.dev.ammo || this.reloading > 0 || this.clips[this.gun] >= this.weapon.ammo) return
     if (!this.reserveAmmo) {
       if (!this.cooldown) this.notice('靠近空桶回收弹药，或切换副武器')
       this.cooldown = 0.38
@@ -621,8 +624,10 @@ export class Game {
       this.shots++
       return
     }
-    if (!this.clips[this.gun]) return this.emptyClip()
-    this.clips[this.gun]--
+    if (!this.dev.ammo) {
+      if (!this.clips[this.gun]) return this.emptyClip()
+      this.clips[this.gun]--
+    }
     this.shots++
     this.cooldown = this.weapon.delay
     const eye = this.eye,
@@ -870,7 +875,7 @@ export class Game {
     }
   }
   private hurt(a: Fighter, damage: number, knock: Vector3, attacker?: Fighter, source?: Vector3) {
-    if (!a.alive || a.shield > 0) return
+    if (!a.alive || a.shield > 0 || (a === this.player && this.dev.god)) return
     if (this.event === 5 && this.eventLeft > 0)
       knock.multiplyScalar(2.5).addScaledVector(UP, 4.1).clampLength(0, 31)
     a.body.applyImpulse(knock.clone().multiplyScalar(a.body.mass()), true)
@@ -1364,6 +1369,7 @@ export class Game {
       }
     }
     this.shop.world.gravity.y = -this.gravity
+    if (this.dev.ammo) this.reloading = 0
     if (this.reloading > 0) {
       this.reloading = Math.max(0, this.reloading - STEP)
       if (!this.reloading) {
@@ -1375,7 +1381,7 @@ export class Game {
     const a = this.player
     if (this.moving) {
       if (c.shoot && !this.shop.grip) this.fire()
-      if (!this.cooldown && !this.reloading && !this.driving && !this.clips[this.gun] && !this.shop.grip)
+      if (!this.dev.ammo && !this.cooldown && !this.reloading && !this.driving && !this.clips[this.gun] && !this.shop.grip)
         this.emptyClip()
       const part = this.shop.moveHand(this.eye, this.direction)
       if (part) this.onDetached(part)
@@ -1430,11 +1436,12 @@ export class Game {
       if (this.front && pos.y < -1.85) {
         f.body.setTranslation(this.safePoint(this.front.shore(pos), 2, f.body), true)
         f.body.setLinvel(ZERO, true)
-        f.hp = Math.max(1, f.hp - 18)
+        const immune = f === a && this.dev.god
+        if (!immune) f.hp = Math.max(1, f.hp - 18)
         if (f === a) {
           this.drop(false)
-          this.notice('已捞上岸 · 生命 −18')
-          this.front.lastDamage = this.time
+          this.notice(immune ? '已捞上岸' : '已捞上岸 · 生命 −18')
+          if (!immune) this.front.lastDamage = this.time
         }
       } else if (
         pos.y < -4 ||

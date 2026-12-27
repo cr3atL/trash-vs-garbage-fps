@@ -6,6 +6,7 @@ import { content, el, show } from './input.ts'
 import type { Input } from './input.ts'
 import type { View } from './view.ts'
 import { BattleHUD } from './battleHUD.ts'
+import { drawSkeletons } from './esp.ts'
 
 const keys = (items: string[]) =>
   items
@@ -276,6 +277,7 @@ export class HUD {
   }
 
   update(g: Game, view: View, input: Input, focus: Focus) {
+    if (g.dev.esp) drawSkeletons(el('esp') as HTMLCanvasElement, g, view)
     const compact = innerWidth < 510
     const objective = g.contested
       ? '车位争夺中'
@@ -304,11 +306,11 @@ export class HUD {
       arc.style.opacity = String(Math.min(1, 3 * (this.incomingUntil - g.time)))
     }
     const rider = g.driving
-    const ammo = rider ? String(Math.round(rider.speed * 3.6)) : String(g.clips[g.gun]).padStart(2, '0')
+    const ammo = rider ? String(Math.round(rider.speed * 3.6)) : g.dev.ammo ? '∞' : String(g.clips[g.gun]).padStart(2, '0')
     content(el('count'), ammo)
     content(
       el('total'),
-      rider ? 'km/h' : '/ ' + (g.front ? (g.limited ? g.gear.rounds : '∞') : g.weapon.ammo)
+      rider ? 'km/h' : g.dev.ammo ? '' : '/ ' + (g.front ? (g.limited ? g.gear.rounds : '∞') : g.weapon.ammo)
     )
     content(
       el('weapon'),

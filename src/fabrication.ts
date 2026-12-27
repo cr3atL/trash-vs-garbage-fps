@@ -52,6 +52,9 @@ export class Garage {
   scrap = 24
   charge = FREEZE
   frozen = false
+  unlimited(g: Game) {
+    return g.dev.freeze || !g.front || g.gear.atSupply(g)
+  }
   canCollect(g: Game, p: Part) {
     return p.rig.parts.length === 1 && p.rig.team !== 'red' && !p.rig.anchored && permanent(g, p)
   }
@@ -175,7 +178,7 @@ export class Assembly {
   private done = false
   constructor(g: Game, preferred?: Rig) {
     this.g = g
-    this.safe = !g.front || g.gear.atSupply(g)
+    this.safe = g.garage.unlimited(g)
     this.targets = [...g.shop.rigs].filter((r) => available(g, r))
       .sort((a, b) => a.position.distanceToSquared(g.eye) - b.position.distanceToSquared(g.eye))
     this.state = this.start(preferred && this.targets.includes(preferred)

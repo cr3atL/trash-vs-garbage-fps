@@ -97,6 +97,7 @@ export class Gear {
     return true
   }
   remaining(g: Game, tool: Tool) {
+    if (g.dev.instant) return 0
     return Math.max(0, (this.readyAt[tool] ?? 0) - g.time)
   }
   atSupply(g: Game) {

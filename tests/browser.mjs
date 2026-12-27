@@ -585,6 +585,82 @@ async function garageFlow() {
   await phone.close()
   console.log('通过 · 时停、背包、吸附、撤销、飞行、跨局蓝图、触屏和取消')
 }
+async function aimAndDeveloper() {
+  const p = await pageAt(568, 320, true)
+  const pause = async () => {
+    await p.tap('#deploy')
+    await p.tap('#mapResume')
+    await p.tap('#pause')
+  }
+  await p.goto(zipURL)
+  await pause()
+  await see(p, 'assistValue', '50%')
+  await p.locator('#assist').press('Home')
+  await see(p, 'assistValue', '关')
+  await p.locator('#assist').press('End')
+  await p.locator('#assist').press('ArrowLeft')
+  await see(p, 'assistValue', '95%')
+  await p.tap('#openDeveloper')
+  await p.fill('#devPassword', 'incorrect-password')
+  await p.tap('#devUnlock')
+  await see(p, 'devError', '密码错误')
+  assert.ok(await p.isHidden('#devOptions'))
+  assert.equal(await p.inputValue('#devPassword'), '')
+  const password = process.env.TVG_DEV_PASSWORD
+  if (password) {
+    const unlock = async () => {
+      await p.fill('#devPassword', password)
+      await p.locator('#devPassword').press('Enter')
+      await p.waitForSelector('#devOptions')
+      assert.equal(await p.locator('#devOptions :checked').count(), 0)
+    }
+    await unlock()
+    for (const size of [{ width: 320, height: 568 }, { width: 568, height: 320 }]) {
+      await p.setViewportSize(size)
+      assert.ok(await p.locator('#developer .sheet').evaluate(e =>
+        e.clientHeight >= e.scrollHeight && e.clientWidth >= e.scrollWidth))
+    }
+    for (const box of await p.locator('#devOptions input').all()) await box.tap()
+    await shot(p, 'developer')
+    await p.tap('#developer .close')
+    await p.tap('#continue')
+    await p.tap('#aim')
+    await p.tap('#fire')
+    await see(p, 'count', '∞')
+    await p.waitForSelector('#esp')
+    await p.waitForFunction(() => document.getElementById('esp').width > 300)
+    const rows = await p.locator('#arrayList li').evaluateAll(nodes =>
+      nodes.map(n => ({ name: n.textContent, width: n.offsetWidth, color: getComputedStyle(n).color })))
+    assert.equal(rows.length, 6)
+    assert.ok(rows.every((r, i) => !i || rows[i - 1].width >= r.width))
+    assert.equal(rows.at(-1).name, 'ESP')
+    assert.equal(new Set(rows.map(r => r.color)).size, 6)
+    await shot(p, 'dev-hud')
+    await p.tap('#pause')
+    await p.tap('#openDeveloper')
+    await p.tap('#devLock')
+    await p.waitForSelector('#devGate')
+    await p.keyboard.press('Escape')
+    await p.tap('#continue')
+    assert.ok(await p.isHidden('#arrayList'))
+    assert.ok(await p.isHidden('#esp'))
+    await see(p, 'count', /^30$/)
+    await p.tap('#pause')
+    await p.tap('#openDeveloper')
+    await unlock()
+    await p.tap('#dev-esp')
+    assert.ok(!(await p.evaluate(() => JSON.stringify(localStorage))).includes(password))
+  }
+  await p.reload()
+  await pause()
+  await see(p, 'assistValue', '95%')
+  await p.tap('#openDeveloper')
+  await p.waitForSelector('#devGate')
+  assert.ok(await p.isHidden('#devOptions'))
+  await p.close()
+  console.log('通过 · 触屏辅助瞄准保存、开发者口令' + (password ? '、开关、骨骼画布、彩色列表与重新锁定' : '错误处理'))
+}
+
 async function frame() {
   const p = await pageAt(1024, 680)
   await p.goto(site + '/frame')
@@ -650,6 +726,7 @@ try {
   await desktop()
   await touch()
   await garageFlow()
+  await aimAndDeveloper()
   await frame()
   assert.deepEqual(errors, [])
   console.log('浏览器', browser.version(), '· 无脚本异常、缺失资源或外部请求')

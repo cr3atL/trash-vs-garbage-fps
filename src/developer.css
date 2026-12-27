@@ -1,0 +1,157 @@
+#paused .sheet label {
+  gap: 8px;
+  min-height: 30px;
+  white-space: nowrap;
+}
+#paused input[type='range'] {
+  min-width: 58px;
+  flex: 0 1 48%;
+  margin-inline: 0;
+  height: 28px;
+}
+#assistValue {
+  color: var(--yellow);
+  font: 16px var(--title);
+  display: inline-block;
+  min-width: 2.45em;
+}
+#openDeveloper.unlocked {
+  color: #57ffd2;
+  border-color: #57ffd280;
+}
+#developer .sheet {
+  width: min(440px, 96vw);
+}
+#developer h2 {
+  font-size: clamp(28px, 5vw, 38px);
+  padding-right: 54px;
+  min-height: 36px;
+  display: flex;
+  align-items: center;
+}
+#devGate, #devOptions {
+  display: grid;
+  gap: 10px;
+}
+#devGate input {
+  width: 100%;
+  padding: 12px;
+  border: 1px solid #fff8d777;
+  color: var(--bone);
+  background: #060807b0;
+  font-size: 16px;
+  user-select: text;
+  -webkit-user-select: text;
+}
+#devError { color: #ff8780 }
+#devOptions label {
+  cursor: pointer;
+  min-height: 44px;
+  padding: 4px 8px;
+  border-left: 3px solid #fff2;
+  background: #fff1;
+  gap: 6px;
+}
+#devOptions label:has(:checked) {
+  background: #ffdc271a;
+  border-color: var(--yellow);
+}
+#devOptions b { font: bold 15px Arial, sans-serif }
+#devOptions span { margin-left: auto; font-size: 14px; color: #dfdfd3 }
+#devOptions i:first-child { color: #51ffda }
+#devOptions i:last-child { color: #ff608b }
+#devOptions input { flex-shrink: 0 }
+#devLock { margin-top: 5px }
+#esp {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+#hud { --dev-height: 22px }
+#arrayList {
+  position: absolute;
+  top: calc(var(--safeT) + 56px);
+  right: var(--safeR);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  font: bold 15px/var(--dev-height) Arial, sans-serif;
+  text-shadow: 0 1px 2px #000, 0 0 9px currentColor;
+  pointer-events: none;
+}
+#arrayList li {
+  white-space: nowrap;
+  background: linear-gradient(90deg, #050912a8, #060916dd);
+  padding-inline: 9px 7px;
+  border-right: 3px solid currentColor;
+  animation: spectrum 4.8s linear calc(var(--i) * -0.57s) infinite,
+    list-in 0.32s cubic-bezier(0.18, 0.89, 0.28, 1.12) calc(var(--i) * 35ms) both;
+}
+@keyframes list-in {
+  from { opacity: 0; transform: translateX(105%) }
+  to { opacity: 1; transform: translateX(0) }
+}
+@keyframes spectrum {
+  0%, 100% { color: #ff5a8a }
+  16% { color: #ffb14a }
+  31% { color: #edff62 }
+  46% { color: #54ff97 }
+  61% { color: #57edff }
+  76% { color: #929bff }
+  90% { color: #f985ff }
+}
+@media (prefers-reduced-motion: reduce) {
+  #arrayList li {
+    animation-name: spectrum;
+    animation-play-state: paused;
+  }
+}
+body.touch #arrayList { top: calc(var(--safeT) + 153px) }
+body.touch:not(.front) #arrayList { top: calc(var(--safeT) + 111px) }
+@media (min-width: 781px) and (min-height: 531px) {
+  #hud #dispatch, #hud #reports { margin-top: calc(var(--dev-rows, 0) * var(--dev-height)) }
+  body.touch #hud:has(#arrayList:not([hidden])) #reports { margin-top: calc(50px + var(--dev-rows) * var(--dev-height)) }
+}
+@media (max-width: 780px), (max-height: 530px) {
+  #hud { --dev-height: 16px }
+  #arrayList { font-size: 12px }
+  #arrayList li { padding-inline: 5px; border-width: 2px }
+}
+@media (min-width: 530px) and (max-height: 530px) and (orientation: landscape) {
+  body.touch #arrayList { top: calc(var(--safeT) + 103px) }
+}
+@media (max-width: 400px), (max-height: 540px) {
+  #paused .sheet label { font-size: 14px }
+  #devOptions b, #devOptions span { font-size: 13px }
+  #devOptions label { padding-inline: 5px }
+}
+@media (max-height: 540px) and (min-width: 520px) {
+  #paused .sheet, #developer .sheet {
+    width: min(636px, 96vw);
+    padding: 12px 17px;
+    gap: 8px 20px;
+  }
+  #devOptions { grid-template-columns: 1fr 1fr; gap: 8px 15px }
+  #devOptions .twin { grid-column: 1 / -1 }
+  #developer .close { top: 8px; right: 18px; min-height: 38px }
+  #developer h2 { margin-bottom: 0 }
+  #paused .sheet h2 { margin-bottom: 0 }
+}
+@media (max-height: 345px) {
+  #hud { --dev-height: 13px }
+  #arrayList { font-size: 11px }
+}
+@media (max-width: 495px) and (orientation: portrait) {
+  #hud:has(#arrayList:not([hidden])) #notice {
+    max-width: calc(100vw - 210px);
+    white-space: normal;
+    text-align: center;
+    font-size: 13px;
+    line-height: 1.25;
+  }
+}

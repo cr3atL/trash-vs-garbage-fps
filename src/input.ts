@@ -18,6 +18,7 @@ export class Input {
   active = false
   touch = matchMedia('(pointer:coarse)').matches
   sensitivity = 1
+  assist = 0.5
   action: (key: OverlayAction) => void = () => {}
   private keys = new Set<string>()
   private pointers = new Map<number, { action: string; x: number; y: number }>()
@@ -132,7 +133,10 @@ export class Input {
             g.drop(false, true)
             this.mobileHold = false
             this.pointers.delete(e.pointerId)
-          } else g.fire()
+          } else {
+            this.updateAim(true)
+            g.fire()
+          }
         }
         if (act === 'switch') {
           if (g.driving) g.chase = !g.chase
@@ -186,7 +190,7 @@ export class Input {
       if (p.action === 'look' || p.action === 'turn') {
         const factor = 2.22 / Math.max(330, Math.min(840, innerHeight))
         const rotating = p.action === 'turn'
-        this.game.look(
+        this.steer(
           (e.clientX - p.x) * factor * this.sensitivity * (rotating ? 1.9 : 1),
           (e.clientY - p.y) * factor * this.sensitivity * (rotating ? 1.9 : 1),
           rotating
@@ -230,6 +234,7 @@ export class Input {
       return
     }
     this.mouse = true
+    this.updateAim(true)
     this.game.fire()
   }
   private releaseMouse(e: MouseEvent) {
@@ -372,7 +377,15 @@ export class Input {
   private moveView(x: number, y: number, aim: boolean) {
     const rotate = aim && !!this.game.shop.grip
     const mult = this.sensitivity * (rotate ? 0.007 : aim ? 0.0013 : 0.00255)
-    this.game.look(x * mult, y * mult, rotate)
+    this.steer(x * mult, y * mult, rotate)
+  }
+  private steer(dx: number, dy: number, rotate = false) {
+    if (!rotate) this.game.aim.manual(this.game.time, dx, dy)
+    this.game.look(dx, dy, rotate)
+  }
+  private updateAim(shooting: boolean) {
+    const strength = this.touch && (this.has('fire') || this.control.aim) ? this.assist : 0
+    this.game.aim.update(this.game, shooting, this.control.aim, strength, innerWidth / innerHeight)
   }
   poll() {
     if (this.pressedAt !== undefined && !this.game.shop.grip && this.game.time - this.pressedAt > 0.185)
@@ -395,10 +408,12 @@ export class Input {
     if (this.has('near')) this.game.shop.reach(-0.055)
     const turn = key('ArrowRight') - key('ArrowLeft'),
       tilt = key('ArrowDown') - key('ArrowUp')
-    if (turn || tilt) this.game.look(0.039 * turn, 0.027 * tilt)
+    if (turn || tilt) this.steer(0.039 * turn, 0.027 * tilt)
+    this.updateAim(c.shoot)
     return c
   }
   clear() {
+    this.game.aim.target = undefined
     this.pressedAt = this.dragFrom = undefined
     this.keys.clear()
     this.pointers.clear()
